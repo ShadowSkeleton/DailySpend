@@ -17,6 +17,7 @@ DEBUG_ONLY_UI_TESTS = (
     "testScannedReceiptFillsBothSplitModes",
     "testScanLinkOpensTheScannerForReview",
     "testQuickSplitScansRealReceipts",
+    "testCashReceiptsFillTheAmountDue",
     "testWhatsNewOffersABackupAfterAnUpdate",
     "testWhatsNewInChinese",
 )

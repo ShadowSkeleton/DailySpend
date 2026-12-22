@@ -194,6 +194,45 @@ do {
     ], tilt: 0.015))
 }
 
+// 17 — Chinese noodle shop paid with a 200 note: the amount due (应收金额),
+// the cash handed over (现金), and the change (找零) are all printed.
+do {
+    let lines = [("红烧牛肉面", 3800, "1"), ("凉拌黄瓜", 1260, "1"), ("小笼包", 6000, "2")]
+    let due = lines.reduce(0) { $0 + $1.1 }
+    receipts.append(Receipt(file: "17-chinese-cash-change", rows: [
+        center("老王面馆"), Row(left: "2026-12-18", right: "12:10"),
+    ] + lines.map { item($0.0, $0.1, quantity: $0.2) } + [
+        item("应收金额", due), item("现金", 20000), item("找零", 20000 - due), center("谢谢惠顾")
+    ], tilt: 0.012))
+}
+
+// 18 — Deli paid with a $20 bill, with a cashew item that isn't cash.
+do {
+    let lines = [("Everything Bagel", 425), ("Cashew Latte", 650), ("Tomato Soup", 625)]
+    let subtotal = lines.reduce(0) { $0 + $1.1 }
+    let tax = percent(subtotal, 888)
+    let total = subtotal + tax
+    receipts.append(Receipt(file: "18-deli-cash-change", rows: [
+        center("CORNER BAGEL CO"), center("62 Vine St, Hoboken NJ"), Row(left: "12/18/2026", right: "8:32 AM"),
+    ] + lines.map { item($0.0, $0.1) } + [
+        item("Subtotal", subtotal), item("Tax", tax), item("Total", total),
+        item("Cash", 2000), item("Change Due", 2000 - total), center("Thank you!")
+    ], tilt: -0.015))
+}
+
+// 19 — Café paid with exact cash, so the cash row repeats the total.
+do {
+    let lines = [("Drip Coffee", 325), ("Blueberry Muffin", 450)]
+    let subtotal = lines.reduce(0) { $0 + $1.1 }
+    let tax = percent(subtotal, 888)
+    receipts.append(Receipt(file: "19-cafe-exact-cash", rows: [
+        center("MAPLE STREET CAFE"), Row(left: "Dec 17, 2026", right: "09:05"),
+    ] + lines.map { item($0.0, $0.1) } + [
+        item("Subtotal", subtotal), item("Tax", tax), item("Total", subtotal + tax),
+        item("Cash", subtotal + tax), item("Change", 0), center("Have a nice day")
+    ], tilt: 0.01))
+}
+
 for receipt in receipts {
     let paperWidth: CGFloat = 760
     let rowHeight: CGFloat = 46

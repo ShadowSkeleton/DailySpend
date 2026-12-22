@@ -6,7 +6,7 @@ Fictional receipt photos for testing DailySpend's receipt scanning by hand. Ever
 swift scripts/test-receipts/make_test_receipts.swift
 ```
 
-The script computes every total for `01`–`12` and `16`, so the values below always match those images. `13`–`15` are photos of realistic printed receipts; their own line items don't always add up, which makes them good checks for the warnings. `ReceiptIntelligenceTests.testManualTestReceiptsRecordTheirDocumentedTotals` reads this folder and checks the amount each receipt records whenever Apple Intelligence is available.
+The script computes every total for `01`–`12` and `16`–`19`, so the values below always match those images. `13`–`15` are photos of realistic printed receipts; their own line items don't always add up, which makes them good checks for the warnings. `ReceiptIntelligenceTests.testManualTestReceiptsRecordTheirDocumentedTotals` reads this folder and checks the amount each receipt records whenever Apple Intelligence is available, and `ReceiptCashAndLimitsTests.testTotalOnlyReaderOnEveryTestReceipt` checks the same amounts the way an iPhone without it reads them.
 
 **Getting them onto an iPhone:** AirDrop the `.jpg` files from Finder and choose **Save to Photos**, then use **Choose from Photos**. To test the camera instead, open an image full-screen on a Mac or iPad and scan the screen.
 
@@ -29,6 +29,9 @@ The script computes every total for `01`–`12` and `16`, so the values below al
 | `11-faded-deli` | $22.29 | Corner Deli · Food · Oct 18 | None | 3 lines · Tax $1.79 |
 | `12-not-a-receipt` | — | — | Alert: "No total was found on this receipt. You can enter the amount manually." | Nothing is filled in |
 | `16-restaurant-tip-after-tax` | $44.10 | Saffron Table · Food · Oct 24 | None | 3 lines · Tax $4.10 · tip **Not chosen**. Its tip guide is figured on the total after tax; the tip buttons are its own 15% $6.62, 18% $7.94, and 20% $8.82. The guide's totals ($50.72, $52.04, $52.92) must never become the amount. |
+| `17-chinese-cash-change` | 110.60 | 老王面馆 · Food · Dec 18 | CNY warning on a non-CNY phone | 4 lines (小笼包 × 2) · Grand total 110.60. The 200.00 in cash (现金) and the 89.40 change (找零) must never become an amount. |
+| `18-deli-cash-change` | $18.51 | Corner Bagel CO · Food · Dec 18 | None | 3 lines, including Cashew Latte, which isn't cash · Tax $1.51. The $20.00 in cash and the $1.49 change are ignored. |
+| `19-cafe-exact-cash` | $8.44 | Maple Street Cafe · Food · Dec 17 | None | 2 lines · Tax $0.69. Paid with exact cash, so the cash row repeats the total. |
 | `13-photo-hudson-lantern-bistro` | $262.39 | Hudson Lantern Bistro · Food · **Apr 26, 2025** | "Dated Apr 26, 2025, so it will be saved in that month." After Save, Home jumps to April 2025. | 11 lines at their printed prices (add-ons such as "- no onions" are not separate items) · Tax $21.39 · tip keeps your choice |
 | `14-photo-east-village-noodle-house` | $120.69 | East Village Noodle House · Food · **Apr 26, 2024** | Same past-date warning. In By Item: "$0.55 didn't match any item and is listed as Other items" (the printed lines are $0.55 under the subtotal). | 15 lines (14 items + Other items $0.55) |
 | `15-photo-brooklyn-harbor-grill` | $199.25 | Brooklyn Harbor Grill · Food · **Apr 27, 2024** | Same past-date warning. In By Item: "Items added up to $2.00 more than the subtotal, so prices were adjusted proportionally." | 11 items |

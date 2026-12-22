@@ -417,8 +417,9 @@ nonisolated extension ReceiptDraft {
     /// - priced add-on rows ("- add avocado $3.00") join the item above them,
     ///   but only when that makes the items match the printed subtotal.
     /// Items whose names can't be found in the text are kept as read.
-    func grounded(in rows: [String]) -> ReceiptDraft {
+    func grounded(in rows: [String], now: Date = Date(), calendar: Calendar = .current) -> ReceiptDraft {
         var draft = correctingPackSizes(using: rows).groundingTip(in: rows).groundingAmounts(in: rows)
+        draft.date = date.map { Self.groundedDate($0, in: rows, now: now, calendar: calendar) }
         draft.suggestedTips = draft.consistentSuggestions(Self.suggestedTips(in: rows))
         func isAddOnRow(_ index: Int) -> Bool {
             let text = rows[index].trimmingCharacters(in: .whitespaces)
@@ -491,6 +492,45 @@ nonisolated extension ReceiptDraft {
             if let range = base.range(of: separator) { base = String(base[..<range.lowerBound]) }
         }
         return base.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Some receipts print only a month and day, and the model fills in a year
+    /// of its own. When the rows show the day without any year, the year is
+    /// the one that makes it the most recent past date. In every other case
+    /// the date is kept as read.
+    static func groundedDate(_ date: Date, in rows: [String], now: Date, calendar: Calendar = .current) -> Date {
+        let read = calendar.dateComponents([.year, .month, .day], from: date)
+        guard let year = read.year, let month = read.month, let day = read.day else { return date }
+        func appears(_ pattern: String) -> Bool {
+            rows.contains { $0.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
+        }
+        let names = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+        let anyMonth = "(?:\(names.joined(separator: "|")))[a-z]*\\.?"
+        let yearIsPrinted = appears("(?<!\\d)\(year)(?!\\d)")
+            || appears(#"\d{2,4}\s?年"#)
+            || appears(#"(?<!\d)\d{1,4}\s?([/.-])\s?\d{1,2}\s?\1\s?\d{1,4}(?!\d)"#)
+            || appears("(?<![a-z])\(anyMonth)\\s?\\d{1,2}(?:st|nd|rd|th)?,?\\s?['’]?\\d{2,4}(?![\\d:])")
+            || appears("(?<!\\d)\\d{1,2}[\\s-]?\(anyMonth)[\\s,-]{0,2}['’]?\\d{2,4}(?![\\d:])")
+        guard !yearIsPrinted else { return date }
+
+        let name = "(?<![a-z])\(names[month - 1])[a-z]*\\.?"
+        let dayIsPrinted = appears("(?<!\\d)0?\(month)\\s?月\\s?0?\(day)(?!\\d)")
+            || appears("(?<![\\d/-])0?\(month)[/-]0?\(day)(?![\\d/-])")
+            || appears("(?<![\\d/-])0?\(day)[/-]0?\(month)(?![\\d/-])")
+            || appears("\(name)\\s?0?\(day)(?!\\d)")
+            || appears("(?<!\\d)0?\(day)(?:st|nd|rd|th)?[\\s-]?\(name)")
+        guard dayIsPrinted else { return date }
+
+        // One day ahead is allowed, as for any date: the store can be in a
+        // time zone where tomorrow has already begun.
+        let latest = calendar.date(byAdding: .day, value: 1, to: now) ?? now
+        let thisYear = calendar.component(.year, from: now)
+        // Eight years back always reaches a February 29.
+        for candidate in stride(from: thisYear + 1, through: thisYear - 8, by: -1) {
+            let text = "\(candidate)-\(month)-\(day)"
+            if let found = ReceiptNumberParser.date(from: text, calendar: calendar), found <= latest { return found }
+        }
+        return date
     }
 
     /// The last amount printed on a row, such as "$28.00", "-1.00", or "12,50 €".
@@ -577,6 +617,102 @@ nonisolated extension ReceiptDraft {
         return table
     }
 
+    /// Words that name the amount a receipt asks for.
+    private static let totalWords = ["total", "amount due", "balance due", "合计", "合計", "总计", "總計", "总额", "總額",
+                                     "总金额", "總金額", "应付", "應付", "实付", "實付", "应收", "應收"]
+    /// "Received" on Chinese receipts. It means the amount paid on some and
+    /// the cash handed over on others.
+    static let receivedWords = ["实收", "實收"]
+    private static let cashGivenWords = ["现金", "現金", "收款"]
+    private static let changeWords = ["找零", "找续", "找續", "找回", "找赎", "找贖"]
+    private static let cashGivenPattern = #"(^|\P{L})(cash|tendered|bargeld|especes|efectivo|contanti)($|\P{L})"#
+    private static let changePattern = #"(^|\P{L})(change|rendu|ruckgeld|cambio)($|\P{L})"#
+
+    /// The rows that show how a receipt was paid in cash: the cash handed
+    /// over and the change given back. Neither is ever what was spent. Latin
+    /// words must stand alone, so "Cashew Latte" and "exchange" don't count,
+    /// and a row that names the total, such as "Total (Cash)", isn't one.
+    static func cashRows(in rows: [String]) -> Set<Int> {
+        let found = cashPayment(in: rows)
+        return found.given.union(found.change)
+    }
+
+    private static func cashPayment(in rows: [String]) -> (given: Set<Int>, change: Set<Int>) {
+        let folded = rows.map { $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
+        func matches(_ row: String, _ pattern: String) -> Bool {
+            row.range(of: pattern, options: .regularExpression) != nil
+        }
+        func isDiscount(_ row: String) -> Bool {
+            ["discount", "优惠", "折扣", "券"].contains(where: row.contains)
+        }
+        func namesTotal(_ row: String) -> Bool {
+            // "Total Tendered" and "Total Change" are still about the cash.
+            totalWords.contains(where: row.contains)
+                && !matches(row, #"total\s+(cash\s+)?(tendered|received|change)($|\P{L})"#)
+        }
+        // Change is given back after the totals; "Oil Change 45.00" above them
+        // is something that was bought.
+        let firstTotal = folded.firstIndex(where: namesTotal) ?? -1
+        var given = Set<Int>()
+        var change = Set<Int>()
+        for (index, row) in folded.enumerated() where !namesTotal(row) && !isDiscount(row) {
+            if changeWords.contains(where: row.contains) || (index > firstTotal && matches(row, changePattern)) {
+                change.insert(index)
+            } else if cashGivenWords.contains(where: row.contains) || matches(row, cashGivenPattern) {
+                given.insert(index)
+            }
+        }
+
+        // Recognition can put a label and its amount on separate rows, such as
+        // "Cash" and then "20.00". When several labels come first and their
+        // amounts later, there is no telling which is which, so none is taken.
+        for index in rows.indices.dropFirst().dropLast() where given.contains(index) || change.contains(index) {
+            guard amounts(in: rows[index]).isEmpty, !amounts(in: rows[index - 1]).isEmpty,
+                  !amounts(in: rows[index + 1]).isEmpty, !rows[index + 1].contains(where: \.isLetter) else { continue }
+            if given.contains(index) { given.insert(index + 1) } else { change.insert(index + 1) }
+        }
+
+        // 实收 is the cash handed over when it is more than the amount due, or
+        // when change was given back from it.
+        let received = folded.indices.filter { index in
+            receivedWords.contains(where: folded[index].contains) && !given.contains(index) && !change.contains(index)
+        }
+        if !received.isEmpty {
+            let table = tipTableRows(in: rows)
+            let due = folded.indices.filter {
+                namesTotal(folded[$0]) && !table.contains($0) && !received.contains($0)
+            }.compactMap { lastAmount(in: rows[$0]) }.max()
+            let cash = given.compactMap { lastAmount(in: rows[$0]) }.max()
+            let gaveChange = change.contains { (lastAmount(in: rows[$0]) ?? .zero) > .zero }
+            for index in received {
+                guard let amount = lastAmount(in: rows[index]) else { continue }
+                if due.map({ amount > $0 }) == true || (gaveChange && amount >= cash ?? .zero && amount != due) {
+                    given.insert(index)
+                }
+            }
+        }
+        return (given, change)
+    }
+
+    /// Amounts printed on the cash rows and nowhere else on the receipt.
+    static func amountsOnlyOnCashRows(in rows: [String]) -> Set<Money> {
+        let cash = cashRows(in: rows)
+        guard !cash.isEmpty else { return [] }
+        let table = tipTableRows(in: rows)
+        let elsewhere = rows.indices.filter { !cash.contains($0) && !table.contains($0) }
+        return Set(cash.flatMap { amounts(in: rows[$0]) })
+            .subtracting(elsewhere.flatMap { amounts(in: rows[$0]) })
+    }
+
+    /// The cash handed over less the change given back, when both are printed.
+    private static func cashKept(in rows: [String]) -> Money? {
+        let payment = cashPayment(in: rows)
+        guard let given = payment.given.compactMap({ lastAmount(in: rows[$0]) }).max(),
+              let change = payment.change.compactMap({ lastAmount(in: rows[$0]) }).max(),
+              change >= .zero, given - change > .zero else { return nil }
+        return given - change
+    }
+
     /// Reads a printed suggested-tip table, such as "18% $7.02  20% $7.80".
     static func suggestedTips(in rows: [String]) -> [SuggestedTip] {
         let tableRows = tipTableRows(in: rows).sorted().map { rows[$0] }
@@ -588,9 +724,9 @@ nonisolated extension ReceiptDraft {
     }
 
     /// Drops a tip the receipt doesn't actually charge. Models sometimes read
-    /// the tax, or a row of the suggested-tip table, as the tip; the first
-    /// becomes the tax again. A tip printed on its own tip or service line
-    /// is kept.
+    /// the tax, a row of the suggested-tip table, or the change given back as
+    /// the tip; the first becomes the tax again. A tip printed on its own tip
+    /// or service line is kept.
     func groundingTip(in rows: [String]) -> ReceiptDraft {
         guard let tip, tip > .zero, !rows.isEmpty else { return self }
         func mentions(_ row: String, _ words: [String]) -> Bool {
@@ -609,7 +745,8 @@ nonisolated extension ReceiptDraft {
                 && Self.lastAmount(in: rows[$0]) == tip
         }
         let isSuggestion = table.contains { Self.amounts(in: rows[$0]).contains(tip) }
-        guard isTax || isSuggestion else { return self }
+        let isCash = Self.amountsOnlyOnCashRows(in: rows).contains(tip)
+        guard isTax || isSuggestion || isCash else { return self }
 
         var draft = self
         draft.tip = nil
@@ -619,14 +756,16 @@ nonisolated extension ReceiptDraft {
 
     /// Keeps the subtotal, tax, and total to amounts the receipt prints. The
     /// model can copy a total from the suggested-tip table ("18% … Total
-    /// $52.04") or add numbers up itself; either is replaced by the amount on
-    /// the receipt's own labeled row when there is one.
+    /// $52.04"), add numbers up itself, or take the cash handed over for the
+    /// total; each is replaced by the amount on the receipt's own labeled row
+    /// when there is one.
     func groundingAmounts(in rows: [String]) -> ReceiptDraft {
         guard !rows.isEmpty else { return self }
-        let table = Self.tipTableRows(in: rows)
-        let receiptRows = rows.indices.filter { !table.contains($0) }.map { rows[$0] }
+        let excludedRows = Self.tipTableRows(in: rows).union(Self.cashRows(in: rows))
+        let cashOnly = Self.amountsOnlyOnCashRows(in: rows)
+        let receiptRows = rows.indices.filter { !excludedRows.contains($0) }.map { rows[$0] }
         let printed = Set(receiptRows.flatMap(Self.amounts(in:)))
-        let subtotalWords = ["subtotal", "sub total", "sub-total", "小计"]
+        let subtotalWords = ["subtotal", "sub total", "sub-total", "小计", "小計"]
 
         func labeled(_ words: [String], excluding excluded: [String], pick: ([Money]) -> Money?) -> Money? {
             let found = receiptRows.compactMap { row -> Money? in
@@ -637,24 +776,44 @@ nonisolated extension ReceiptDraft {
             return pick(found)
         }
         func grounded(_ value: Money?, _ label: Money?) -> Money? {
-            guard let value, printed.contains(value) else { return label ?? value }
+            guard let value, printed.contains(value) else {
+                // With no label to go by, cash is left out rather than kept,
+                // so the amount is worked out from the subtotal or the items.
+                return label ?? value.flatMap { cashOnly.contains($0) ? nil : $0 }
+            }
             return value
         }
 
         var draft = self
+        if let discount, cashOnly.contains(discount) { draft.discount = nil }
         draft.subtotal = grounded(subtotal, labeled(subtotalWords, excluding: [], pick: \.last))
         draft.tax = grounded(tax, labeled(["tax", "vat", "gst", "hst", "税"],
                                           excluding: ["total", "合计", "incl", "含税"] , pick: \.last))
         // The largest labeled total: "Total savings" and the like are smaller.
-        draft.total = grounded(total, labeled(["total", "合计", "总计", "amount due", "balance due", "应付", "实付"],
-                                              excluding: subtotalWords + ["saving", "节省", "优惠"], pick: { $0.max() }))
+        // 实收 can mean the cash received, so it only counts on its own.
+        let notTotals = subtotalWords + ["saving", "节省", "优惠"]
+        var labeledTotal = labeled(Self.totalWords, excluding: notTotals, pick: { $0.max() })
+            ?? labeled(Self.receivedWords, excluding: notTotals, pick: { $0.max() })
+        if let total, cashOnly.contains(total) {
+            if let kept = Self.cashKept(in: rows), printed.contains(kept) {
+                // Cash less change is exactly what was spent.
+                labeledTotal = kept
+            } else if let labeled = labeledTotal, let discount, discount != .zero,
+                      labeled - Money(minorUnits: abs(discount.minorUnits)) == total {
+                // Exact cash for a total printed before its discount.
+                labeledTotal = total
+            }
+        }
+        draft.total = grounded(total, labeledTotal)
         // A printed total that is exactly subtotal plus tax (and any charged
         // tip) beats one that isn't, wherever the other one came from.
         if let subtotal = draft.subtotal, let tax = draft.tax, draft.discount == nil {
             let expected = subtotal + tax + (draft.tip ?? .zero)
             if draft.total != expected, printed.contains(expected) { draft.total = expected }
         }
-        draft.totalIsPrinted = draft.total.map(printed.contains)
+        // An amount seen only as cash can't confirm itself, but saying it isn't
+        // on the receipt would be wrong, so it stays unchecked.
+        draft.totalIsPrinted = draft.total.flatMap { cashOnly.contains($0) ? nil : printed.contains($0) }
         return draft
     }
 
@@ -664,12 +823,12 @@ nonisolated extension ReceiptDraft {
     func recoveringMissedItems(in rows: [String], claimed: Set<Int>) -> ReceiptDraft {
         guard let subtotal, subtotal > itemsTotal else { return self }
         let summaryWords = ["subtotal", "sub total", "小计", "tax", "税", "total", "合计", "tip", "gratuity", "小费",
-                            "discount", "coupon", "saving", "优惠", "折扣", "visa", "card", "cash", "change"]
-        let table = Self.tipTableRows(in: rows)
+                            "discount", "coupon", "saving", "优惠", "折扣", "visa", "card"]
+        let notItems = Self.tipTableRows(in: rows).union(Self.cashRows(in: rows))
         guard let end = rows.indices.first(where: { Self.amounts(in: rows[$0]).contains(subtotal) }) else { return self }
 
         var recovered: [LineItem] = []
-        for index in (0..<end) where !claimed.contains(index) && !table.contains(index) {
+        for index in (0..<end) where !claimed.contains(index) && !notItems.contains(index) {
             let row = rows[index]
             let trimmed = row.trimmingCharacters(in: .whitespaces)
             let lowered = row.lowercased()
@@ -720,7 +879,8 @@ nonisolated extension ReceiptDraft {
         "gratuity", "change", "cash", "visa", "mastercard", "amex", "debit", "credit", "balance",
         "amount due", "payment", "tender"
     ]
-    private static let cjkSummaryLabels = ["小计", "合计", "总计", "税", "小费", "找零", "现金", "实付", "应付", "支付", "总额"]
+    private static let cjkSummaryLabels = ["小计", "合计", "总计", "税", "小费", "找零", "现金", "实付", "应付", "支付", "总额",
+                                           "应收", "实收", "总金额", "合計", "總計", "現金", "找續", "實付", "應付", "應收", "實收", "總額", "總金額"]
 
     /// True for rows that summarize a receipt rather than describe a purchase.
     static func isSummaryLabel(_ name: String) -> Bool {

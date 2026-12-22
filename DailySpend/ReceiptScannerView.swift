@@ -16,9 +16,14 @@ nonisolated enum ReceiptAmountParser {
     /// Two decimal places after a point or a comma, so "12.50", "1,224.50",
     /// "12,00 €", and "1.234,56" all count as prices.
     private static let centsPattern = #"(?:[$€£¥]\s*)?((?:\d{1,3}(?:[,.]\d{3})+|\d+)[.,]\d{2})(?!\d)"#
-    static func bestAmount(from lines: [Line]) -> Double? {
-        let candidates = lines.compactMap { line -> (line: Line, amount: Double, priority: Int)? in
-            guard let amount = currencyAmount(in: line.text) else { return nil }
+
+    /// The cash handed over and the change are never the total, so the lines
+    /// that show them, and any amount in `cashAmounts`, are left out.
+    static func bestAmount(from lines: [Line], cashAmounts: Set<Money> = []) -> Double? {
+        let cashLines = ReceiptDraft.cashRows(in: lines.map(\.text))
+        let candidates = lines.enumerated().compactMap { index, line -> (line: Line, amount: Double, priority: Int)? in
+            guard !cashLines.contains(index), let amount = currencyAmount(in: line.text),
+                  !cashAmounts.contains(Money(amount)) else { return nil }
             let priority = labelPriority(for: line.text)
             return (line, amount, priority)
         }
@@ -83,15 +88,19 @@ nonisolated enum ReceiptAmountParser {
 
     private static func labelPriority(for text: String) -> Int {
         let normalized = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-        let excludedLabels = ["subtotal", "sub-total", "sales tax", " tax", "tip", "gratuity", "change", "discount", "小计", "税", "服务费"]
+        let excludedLabels = ["subtotal", "sub-total", "sales tax", " tax", "tip", "gratuity", "change", "discount", "小计", "小計", "税", "稅", "服务费"]
         guard !excludedLabels.contains(where: normalized.contains) else { return -1 }
 
-        let strongLabels = ["grand total", "total due", "total amount", "amount due", "balance due", "payment due", "amount payable", "合计", "总额", "应付", "实付"]
+        let strongLabels = ["grand total", "total due", "total amount", "amount due", "balance due", "payment due", "amount payable", "合计", "合計", "总额", "總額",
+                            "总金额", "總金額", "应付", "應付", "实付", "實付", "应收", "應收"]
         if strongLabels.contains(where: normalized.contains) { return 1_000 }
 
-        if normalized.range(of: #"\btotal\b"#, options: .regularExpression) != nil || normalized.contains("总计") {
+        if normalized.range(of: #"\btotal\b"#, options: .regularExpression) != nil
+            || normalized.contains("总计") || normalized.contains("總計") {
             return 900
         }
+        // It can mean the cash received, so any real total label beats it.
+        if ReceiptDraft.receivedWords.contains(where: normalized.contains) { return 800 }
         if normalized.contains("balance") || normalized.contains("amount") || normalized.contains("payment") {
             return 700
         }

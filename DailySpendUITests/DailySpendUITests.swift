@@ -292,6 +292,42 @@ final class DailySpendUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["-$42.51"].waitForExistence(timeout: 5))
     }
 
+    /// Receipts paid in cash, read from their images with whichever reader this
+    /// simulator has: the amount is what was due, never the cash handed over.
+    @MainActor
+    func testCashReceiptsFillTheAmountDue() throws {
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("docs/test-receipts")
+        let receipts = [("17-chinese-cash-change", "110.60"), ("18-deli-cash-change", "18.51")]
+        app.terminate()
+        app.launchArguments += ["-ui-test-receipt-files",
+                                receipts.map { folder.appendingPathComponent("\($0.0).jpg").path }.joined(separator: ",")]
+        app.launch()
+
+        for (name, amount) in receipts {
+            let scan = app.buttons["home-scan-receipt"]
+            XCTAssertTrue(scan.waitForExistence(timeout: 5))
+            scan.tap()
+            if app.buttons["Choose from Photos"].waitForExistence(timeout: 1) {
+                app.buttons["Choose from Photos"].tap()
+            }
+            XCTAssertTrue(app.descendants(matching: .any)["receipt-draft-banner"].waitForExistence(timeout: 60), name)
+            XCTAssertEqual(app.textFields["expense-amount"].value as? String, amount, name)
+
+            // The form is still sliding up when the amount first appears.
+            let settled = expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: app.buttons["Save"])
+            wait(for: [settled], timeout: 5)
+            Thread.sleep(forTimeInterval: 1)
+            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            attachment.name = "Cash receipt \(name)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+
+            app.buttons["Save"].tap()
+            XCTAssertTrue(app.staticTexts["-$\(amount)"].waitForExistence(timeout: 5), name)
+        }
+    }
+
     @MainActor
     func testScannedReceiptFillsBothSplitModes() throws {
         app.terminate()
