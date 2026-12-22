@@ -653,6 +653,124 @@ final class DailySpendUITests: XCTestCase {
         grocery.tap()
     }
 
+    /// What is on screen is what gets saved, also after digits are deleted.
+    @MainActor
+    func testTheAmountOnScreenIsTheAmountSaved() throws {
+        let add = app.buttons["Add expense"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        let amount = app.textFields["expense-amount"].firstMatch
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        amount.tap()
+        amount.typeText("1234.5")
+        XCTAssertEqual(amount.value as? String, "1234.5", "Nothing is redrawn while typing")
+        app.buttons["keyboard-dismiss"].tap()
+        waitForAmount("1,234.50")
+
+        // Delete from the end until 1,2 is left. 2.0 saved that as 1.00.
+        tapEndOfAmount()
+        amount.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5))
+        waitForAmount("1,2")
+        app.buttons["keyboard-dismiss"].tap()
+        waitForAmount("12.00")
+
+        // Not a number: it can't be saved as the part before it.
+        tapEndOfAmount()
+        amount.typeText(".5")
+        XCTAssertFalse(app.buttons["Save"].isEnabled, "12.00.5 isn't an amount")
+
+        // A third decimal is rounded to the amount shown, which can be saved.
+        amount.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "345")
+        waitForAmount("12.345")
+        app.buttons["keyboard-dismiss"].tap()
+        waitForAmount("12.35")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.navigationBars["DailySpend"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["-$12.35"].waitForExistence(timeout: 5))
+    }
+
+    /// With Settings > Number Format set to 1.234,56, looking at an amount in
+    /// Edit must not change it.
+    @MainActor
+    func testEditKeepsAnAmountWithAnotherNumberFormat() throws {
+        app.terminate()
+        app.launchArguments += ["-AppleICUNumberSymbols", "{0 = \",\"; 1 = \".\"; 10 = \",\"; 17 = \".\";}"]
+        app.launch()
+        app.buttons["Add expense"].tap()
+        let amount = app.textFields["expense-amount"].firstMatch
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        amount.tap()
+        amount.typeText("57,5")
+        app.buttons["keyboard-dismiss"].tap()
+        waitForAmount("57,50")
+        app.buttons["Save"].tap()
+
+        let saved = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '-$57'")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        let label = saved.label
+        saved.tap()
+        XCTAssertTrue(app.navigationBars["Edit Expense"].waitForExistence(timeout: 5))
+        waitForAmount("57,50")
+        tapEndOfAmount()
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5))
+        app.buttons["keyboard-dismiss"].tap()
+        waitForAmount("57,50")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts[label].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func waitForAmount(_ text: String, line: UInt = #line) {
+        let amount = app.textFields["expense-amount"].firstMatch
+        let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: amount)
+        XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 5), .completed,
+                       "Expected \(text), shows \(amount.value as? String ?? "nothing")", line: line)
+    }
+
+    @MainActor
+    private func tapEndOfAmount() {
+        app.textFields["expense-amount"].firstMatch
+            .coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+    }
+
+    /// Quick Add and a scan replace an amount that is still being typed. The
+    /// keypad closing afterwards must not bring the old text back.
+    @MainActor
+    func testFillingInReplacesAnAmountStillBeingTyped() throws {
+        app.terminate()
+        app.launchArguments += ["-quickAddUsed", "NO", "-ui-test-receipt"]
+        app.launch()
+        app.buttons["Add expense"].tap()
+        let amount = app.textFields["expense-amount"].firstMatch
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5), "The keypad is ready for an amount")
+        amount.typeText("5")
+        sleep(1) // Typing scrolls the categories into view.
+        let title = app.staticTexts["Amount"].firstMatch
+        title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .withOffset(CGVector(dx: 0, dy: 130)))
+        sleep(1)
+        XCTAssertTrue(app.keyboards.element.exists, "Still typing the amount")
+        waitForAmount("5")
+        app.buttons["quick-example-1"].tap()
+        waitForAmount("12.00")
+        XCTAssertTrue(app.buttons["Save"].isEnabled)
+
+        tapEndOfAmount()
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5))
+        amount.typeText("7")
+        app.buttons["Scan Receipt"].tap()
+        if app.buttons["Choose from Photos"].waitForExistence(timeout: 1) {
+            app.buttons["Choose from Photos"].tap()
+        }
+        XCTAssertTrue(app.descendants(matching: .any)["receipt-draft-banner"].waitForExistence(timeout: 10))
+        waitForAmount("42.51")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.navigationBars["DailySpend"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["-$42.51"].waitForExistence(timeout: 5))
+    }
+
     @MainActor
     private func addLongNoteExpense() throws {
         app.buttons["Add expense"].tap()

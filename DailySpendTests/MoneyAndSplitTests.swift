@@ -634,4 +634,34 @@ final class MoneyAndSplitTests: XCTestCase {
             configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         )
     }
+
+    /// New Expense keeps the text as typed and reads the amount from it.
+    func testTypedAmountsAreReadAsTyped() {
+        let us = Locale(identifier: "en_US"), germany = Locale(identifier: "de_DE")
+        func read(_ text: String, _ locale: Locale) -> Double? { ExpenseAmountField.amount(from: text, locale: locale) }
+        // Every step of typing 45.67, then a leading separator.
+        for (text, amount) in [("4", 4), ("45", 45), ("45.", 45), ("45.6", 45.6), ("45.67", 45.67), (".5", 0.5)] {
+            XCTAssertEqual(read(text, us), amount, text)
+        }
+        XCTAssertEqual(read("12,5", germany), 12.5)
+        XCTAssertEqual(read("٤٥٫٦", Locale(identifier: "ar_EG")), 45.6)
+        // Deleting digits from the end of a shown 1,234.50.
+        for (text, amount) in [("1,234.5", 1234.5), ("1,234", 1234), ("1,23", 123), ("1,2", 12), ("1,", 1)] {
+            XCTAssertEqual(read(text, us), amount, text)
+        }
+        // Not a number: nothing can be saved, not even the part before it.
+        for text in ["", ".", "4.5.6", "1.002.34", "4.005.67"] { XCTAssertNil(read(text, us), text) }
+    }
+
+    func testShownAmountsKeepTheirCentsAndReadBackTheSame() {
+        XCTAssertEqual(ExpenseAmountField.text(for: nil), "")
+        XCTAssertEqual(ExpenseAmountField.text(for: 222.2, locale: Locale(identifier: "en_US")), "222.20")
+        for id in ["en_US", "zh_Hans_CN", "de_DE", "fr_FR", "de_CH", "en_IN", "pt_BR", "ar_EG"] {
+            let locale = Locale(identifier: id)
+            for amount in [0, 0.05, 4, 12.34, 999.99, 1234.5, 987_654.32] {
+                let shown = ExpenseAmountField.text(for: amount, locale: locale)
+                XCTAssertEqual(ExpenseAmountField.amount(from: shown, locale: locale), amount, "\(id) \(shown)")
+            }
+        }
+    }
 }

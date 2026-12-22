@@ -11,14 +11,21 @@ App Store Connect; check there for what is actually live.
   Intelligence, a Chinese receipt with 应收金额 110.60 and 现金 200.00 was read
   as 200.00. DailySpend now checks the cash and the change against the amount
   due, and corrects the total when they show it was the cash. Printed layouts
-  vary, so the amount is still worth a look before saving.
+  vary, and prices without cents (¥38) are not checked yet, so the amount is
+  still worth a look before saving.
+- **The amount you type is the amount saved.** On a slower or busy iPhone,
+  New Expense could turn "4" into "4.00" while you were still typing, so 45
+  became 4.005 and 12.34 was saved as 1.00. Deleting digits from a large
+  amount could also save too little: "1,2" was saved as 1.00. And with a
+  number format other than your region's (Settings > General > Language &
+  Region), a typed 12,50 could be saved as 1,250.00.
 - **A scan always finishes.** If the on-device model takes too long, DailySpend
   stops waiting and reads the total only. Long receipts get more time.
 - **Receipt dates printed without a year** use the most recent one, so a
   December receipt scanned in January lands in December.
 
-Expenses saved from earlier scans are not changed. If you scanned a cash
-receipt before, check its amount.
+Saved expenses are not changed. If you scanned a cash receipt before, or an
+amount looks too small or far too large, check it.
 
 ## 2.0 (17)
 
