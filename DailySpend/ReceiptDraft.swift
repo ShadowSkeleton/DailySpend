@@ -696,7 +696,18 @@ nonisolated extension ReceiptDraft {
         let labeledTotal = labeled(["total", "合计", "总计", "amount due", "balance due", "应付", "实付"],
                                    excluding: subtotalWords + ["saving", "节省", "优惠"], pick: { $0.max() })
         let isModelsTotal = total.map(printed.contains) ?? false
-        draft.total = isModelsTotal ? total : labeledTotal ?? cash.onlyAmountDue ?? total
+        // The model's own items or subtotal lead to its total, with or without
+        // tax on top. Change that was read as a tip or tax doesn't count.
+        func charged(_ value: Money?) -> Money {
+            guard let value, !cash.isOnlyChange(value) else { return .zero }
+            return Money(minorUnits: abs(value.minorUnits))
+        }
+        let itemsSum = items.isEmpty ? nil : items.reduce(Money.zero) { $0 + $1.price }
+        let addsUp = [itemsSum, subtotal].compactMap { $0 }.contains { sum in
+            let beforeTax = sum + charged(tip) - charged(discount)
+            return total == beforeTax || total == beforeTax + charged(tax)
+        }
+        draft.total = isModelsTotal ? total : labeledTotal ?? (addsUp ? total : cash.onlyAmountDue ?? total)
         // A printed total that is exactly subtotal plus tax (and any charged
         // tip) beats one that isn't, wherever the other one came from.
         if let subtotal = draft.subtotal, let tax = draft.tax, draft.discount == nil {
@@ -705,7 +716,7 @@ nonisolated extension ReceiptDraft {
         }
         // Last, and only when the receipt's own numbers prove it: the total is
         // the cash handed over or the change, not what was spent.
-        if let total = draft.total, printed.contains(total) {
+        if let total = draft.total, printed.contains(total), !(isModelsTotal && addsUp && total == self.total) {
             draft.total = cash.spent(insteadOf: total, allowingAdjustments: !isModelsTotal)
         }
         draft.totalIsPrinted = draft.total.map { printed.contains($0) || $0 == cash.kept }

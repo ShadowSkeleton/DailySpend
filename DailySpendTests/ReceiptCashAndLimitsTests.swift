@@ -66,6 +66,52 @@ final class ReceiptCashAndLimitsTests: XCTestCase {
                               (4500, ["Total 45.00", "Discover 5.00", "Cash 40.00"])] as [(Int64, [String])] {
             XCTAssertEqual(spent(total, rows, allowingAdjustments: true), total, rows.joined(separator: " / "))
         }
+        XCTAssertEqual(spent(11000, ["Total 110.00", "Service charge included 10.00", "Cash 120.00"], allowingAdjustments: true), 11000)
+        XCTAssertEqual(spent(9000, ["Total 90.00", "Service incl. 9.00", "Cash 100.00", "Change 1.00"], allowingAdjustments: true), 9900)
+    }
+
+    func testAMemberCardDiscountIsNotACardPayment() {
+        for (total, rows) in [(6500, ["合计 70.80", "会员卡优惠 5.80", "现金 65.00"]),
+                              (5000, ["Total 60.00", "Loyalty Card Reward -10.00", "Cash 50.00"]),
+                              (40000, ["Total 600.00", "Trade-in credit -200.00", "Cash 400.00"])] as [(Int64, [String])] {
+            XCTAssertEqual(spent(total, rows), total, rows.joined(separator: " / "))
+        }
+        XCTAssertEqual(spent(4000, ["Total 100.00", "Visa Credit 60.00", "Cash 40.00"]), 10000, "A card that did pay")
+    }
+
+    func testTwoTotalsThatDifferByTheChange() {
+        XCTAssertEqual(spent(6000, ["Total 50.00", "Tip 10.00", "Grand Total 60.00", "Cash 50.00", "Cash 20.00", "Change 10.00"]), 6000)
+        XCTAssertEqual(spent(10000, ["牛排 80.00", "小菜 20.00", "收 120.00", "找零 20.00", "实收 100.00"]), 10000)
+    }
+
+    func testOnlyTheWholeAmountIsNamedAsDue() {
+        for row in ["Totale IVA 1,18", "Summe MwSt 3,79", "Summe Netto 228,34", "Importe IVA 0,85", "Sous-total 9,50",
+                    "Total HT 100,00", "Totale sconti 2,00", "平台合计 5.00"] {
+            XCTAssertFalse(ReceiptCash.namesAmountDue(row), row)
+        }
+        for row in ["TOTALE EURO 13,00", "Summe 251,17", "Importe a pagar 13,00", "Total TVA incl. 12,00", "Summe inkl. MwSt 251,17",
+                    "NET A PAYER 10,45", "应收 110.60"] {
+            XCTAssertTrue(ReceiptCash.namesAmountDue(row), row)
+        }
+        XCTAssertEqual(totalOnly(["BAR ROMA", "Caffè 3,00", "Panino 10,00", "TOTALE EURO 13,00", "Bancomat 13,00", "Totale IVA 1,18"]), 13)
+        XCTAssertEqual(totalOnly(["便利店", "饮料 38.00", "应收 38.00", "会员余额支付 38.00", "还应收 0.00"]), 38, "Nothing left to pay")
+    }
+
+    /// The model's total stays when its own items or subtotal lead to it.
+    func testATotalThatAddsUpIsKept() {
+        func total(_ items: [(String, Int64)], subtotal: Int64? = nil, tax: Int64? = nil, _ total: Int64, _ rows: [String]) -> Int64? {
+            ReceiptDraft(items: items.map { .init(name: $0.0, quantity: 1, price: cents($0.1)) }, subtotal: subtotal.map(cents),
+                         tax: tax.map(cents), total: cents(total), source: .appleIntelligence)
+                .grounded(in: rows).reconciled().total?.minorUnits
+        }
+        XCTAssertEqual(total([("牛肉面", 2000), ("加菜", 1500), ("饮料", 600)], 4100,
+                             ["牛肉面 20.00", "合计 20.00", "加菜 15.00", "饮料 6.00", "现金 41.00"]), 4100)
+        XCTAssertEqual(total([], subtotal: 10000, tax: 1500, 11500,
+                             ["Total HT 100,00", "TVA 5,00", "TVA 10,00", "Espèces 115,00"]), 11500)
+        // Cash and its change always add up too. That proves nothing.
+        XCTAssertEqual(ReceiptDraft(items: [.init(name: "红烧牛肉面", quantity: 1, price: cents(11060))], tip: cents(8940),
+                                    total: cents(20000), source: .appleIntelligence)
+            .grounded(in: chineseRows).reconciled().total, cents(11060))
     }
 
     func testWordsThatOnlyLookLikeCash() {
