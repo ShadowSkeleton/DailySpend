@@ -134,7 +134,7 @@ nonisolated struct ReceiptReader: ReceiptReading {
                 Self.saveDebugLog(rows: rows, draft: draft)
                 #endif
                 if draft.amountToRecord != nil || !draft.items.isEmpty { return draft }
-            } catch is CancellationError {
+            } catch is CancellationError where Task.isCancelled {
                 throw CancellationError()
             } catch {
                 // Guardrails, an unsupported language, a busy model, or one
@@ -166,12 +166,11 @@ nonisolated struct ReceiptReader: ReceiptReading {
     static func totalOnly(from pages: [[ReceiptAmountParser.Line]]) -> Double? {
         for page in pages.reversed() {
             let rows = ReceiptTextLayout.rowLines(from: page)
-            // Fragments hold a "Cash" label apart from its amount, so the
-            // cash amounts found in the rows are passed along.
-            if let amount = ReceiptAmountParser.bestAmount(from: rows)
-                ?? ReceiptAmountParser.bestAmount(from: page, cashAmounts: ReceiptDraft.amountsOnlyOnCashRows(in: rows.map(\.text))) {
-                return amount
-            }
+            if let amount = ReceiptAmountParser.bestAmount(from: rows) { return amount }
+            // Fragments hold a "Cash" label apart from its amount, so they
+            // can't tell the cash handed over from a total.
+            guard !ReceiptDraft.cashPayment(in: rows.map(\.text)).gaveChange else { continue }
+            if let amount = ReceiptAmountParser.bestAmount(from: page) { return amount }
         }
         return nil
     }

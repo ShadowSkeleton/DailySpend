@@ -381,6 +381,7 @@ final class DailySpendUITests: XCTestCase {
         splitBillTab.tap()
         let total = app.textFields["total-bill-amount"]
         let banner = app.descendants(matching: .any)["receipt-draft-banner"]
+        let totalOnlyNote = NSPredicate(format: "label BEGINSWITH %@", "Only the total was read.")
 
         func scan(expectingTotal expected: String) throws {
             let scan = app.buttons["scan-receipt"].firstMatch
@@ -392,7 +393,7 @@ final class DailySpendUITests: XCTestCase {
             let filled = NSPredicate(format: "value == %@", expected)
             let read = expectation(for: filled, evaluatedWith: total)
             if XCTWaiter().wait(for: [read], timeout: 60) != .completed {
-                if app.alerts.firstMatch.exists || app.staticTexts["Only the total was read. Turn on Apple Intelligence to read items."].exists {
+                if app.alerts.firstMatch.exists || app.staticTexts.matching(totalOnlyNote).firstMatch.exists {
                     throw XCTSkip("Apple Intelligence isn't available on this simulator.")
                 }
                 XCTFail("Expected a total of \(expected), got \(total.value as? String ?? "nothing")")
@@ -400,7 +401,7 @@ final class DailySpendUITests: XCTestCase {
             XCTAssertTrue(banner.waitForExistence(timeout: 3))
             // The total alone is right, but the checks below need the model's
             // reading of tips and items.
-            if app.staticTexts["Only the total was read. Turn on Apple Intelligence to read items."].exists {
+            if app.staticTexts.matching(totalOnlyNote).firstMatch.exists {
                 throw XCTSkip("The on-device model couldn't run on this simulator; the total was read without it.")
             }
         }

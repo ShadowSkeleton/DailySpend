@@ -546,8 +546,11 @@ struct ReceiptDraftBanner: View {
             messages.append(L10n.isZh ? "这类消费通常不付小费，小费已设为“不加”。" : "Tip set to None: tips aren’t usual for this kind of purchase.")
         }
         if draft.source == .textRecognition {
+            // Reading items can also run out of time with Apple Intelligence on.
             messages.append(context == .split
-                ? (L10n.isZh ? "只读取到总额。开启 Apple 智能后可识别明细。" : "Only the total was read. Turn on Apple Intelligence to read items.")
+                ? (ReceiptIntelligenceStatus.current == .ready
+                    ? (L10n.isZh ? "只读取到总额。" : "Only the total was read.")
+                    : (L10n.isZh ? "只读取到总额。开启 Apple 智能后可识别明细。" : "Only the total was read. Turn on Apple Intelligence to read items."))
                 : (L10n.isZh ? "只读取到总额，请选择分类。" : "Only the total was read. Choose a category."))
         }
         return messages
