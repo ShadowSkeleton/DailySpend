@@ -1,5 +1,27 @@
 # DailySpend — TestFlight notes
 
+## Version 2.0.1 (18)
+
+Paste as "What to Test" for build 18 and confirm the uploaded build number in App Store Connect.
+
+> Receipts paid in cash now record the amount due, not the cash handed over. Scans that take too long now finish with the total.
+>
+> Please install over your current version; don't delete the app. Then:
+> 1. Check that your expense count and this month's total are the same as before.
+> 2. Scan a receipt paid in cash that prints the cash and the change. The amount should be what you owed.
+> 3. Scan one paid by card and one restaurant bill with a tip.
+>
+> If you scanned a cash receipt with an earlier version, check its amount. Saved expenses are not changed.
+
+> 现金付款的收据现在会记录应付金额，而不是付出的现金。识别过久时会自动结束并填入总额。
+>
+> 请直接覆盖安装，不要删除 App。然后：
+> 1. 确认支出笔数和本月总额与更新前一致。
+> 2. 扫描一张用现金付款、印有现金和找零的收据，金额应为应付金额。
+> 3. 再扫描一张刷卡的收据和一张含小费的餐厅账单。
+>
+> 如果之前扫描过现金收据，请核对金额。已保存的支出不会被修改。
+
 ## Version 2.0 (17)
 
 Two small fixes on top of 2.0 (16). Paste as "What to Test" for build 17 and confirm the uploaded build number in App Store Connect.
