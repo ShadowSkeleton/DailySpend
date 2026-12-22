@@ -19,49 +19,61 @@ final class ReceiptCashAndLimitsTests: XCTestCase {
 
     private func totalOnly(_ rows: [String]) -> Double? { ReceiptReader.totalOnly(from: [lines(rows)]) }
 
-    private func cashRows(in rows: [String]) -> Set<Int> {
-        let cash = ReceiptDraft.cashPayment(in: rows)
-        return cash.given.union(cash.change)
-    }
-
     private let chineseRows = ["老王面馆", "2026-12-18 | 12:10", "红烧牛肉面 | 1 | 38.00", "凉拌黄瓜 | 1 | 12.60",
                                "小笼包 | 2 | 60.00", "应收金额 | 110.60", "现金 | 200.00", "找零 | 89.40", "谢谢惠顾"]
     private let deliRows = ["CORNER BAGEL CO", "Everything Bagel | 4.25", "Cashew Latte | 6.50", "Tomato Soup | 6.25",
                             "Subtotal | 17.00", "Tax | 1.51", "Total | 18.51", "Cash | 20.00", "Change Due | 1.49"]
 
-    // MARK: - Which rows are cash
+    // MARK: - When the receipt proves a total is the cash
 
-    func testCashRowsNeedWholeWords() {
-        XCTAssertEqual(cashRows(in: deliRows), [7, 8], "Cashew Latte isn't cash")
-        XCTAssertEqual(cashRows(in: chineseRows), [6, 7])
-        XCTAssertEqual(cashRows(in: ["No returns or exchanges 5.00", "Cashmere Scarf 80.00", "Cashier 12.00"]), [])
-        XCTAssertEqual(cashRows(in: ["Espèces 20,00 €", "Rendu 3,50 €", "RÜCKGELD 1,20", "Bargeld 10,00",
-                                                  "Efectivo 50,00", "Contanti 20,00", "CASH: $20.00", "Amount Tendered 20.00"]),
-                       Set(0..<8))
-        XCTAssertEqual(cashRows(in: ["現金 200.00", "找續 90.00", "找回 12.00"]), Set(0..<3))
+    /// `total` when nothing on the receipt disproves it.
+    private func spent(_ total: Int64, _ rows: [String], allowingAdjustments: Bool = false) -> Int64? {
+        ReceiptCash(rows: rows).spent(insteadOf: cents(total), allowingAdjustments: allowingAdjustments)?.minorUnits
     }
 
-    func testRowsThatNameTheTotalAreNotCash() {
-        XCTAssertEqual(cashRows(in: ["Total (Cash) 18.51", "Cash Total 18.51", "现金合计 110.60"]), [])
-        XCTAssertEqual(cashRows(in: ["Total 26.14", "Cash Discount -1.00", "Cash Disc 1.00", "Kohl's Cash -10.00", "现金红包 -20.00",
-                                     "Dto. efectivo -3,00", "Cash Handling Fee 2.00", "Cash tip 10.00", "Cash Back 40.00"]), [],
-                       "Discounts, fees, and tips aren't cash handed over")
-        XCTAssertEqual(cashRows(in: ["Total Tendered 20.00", "Total Change 1.49"]), [0, 1])
-        XCTAssertEqual(cashRows(in: ["Oil Change 45.00", "Total 45.00", "Cash 50.00", "Change 5.00"]), [2, 3],
-                       "A service that was bought, not change given back")
+    func testCashIsReplacedByTheAmountDue() {
+        XCTAssertEqual(spent(20000, chineseRows), 11060)
+        XCTAssertEqual(spent(2000, deliRows), 1851)
+        XCTAssertEqual(spent(8940, chineseRows), 11060, "The change was read as the total")
+        XCTAssertEqual(spent(20000, ["牛肉面 110.60", "应收 110.60", "实收 200.00", "找零 89.40"]), 11060)
+        XCTAssertEqual(spent(2000, ["Total | 18.51", "Cash", "20.00", "Change", "1.49"]), 1851, "Amounts on the row below their label")
+        for change in ["RÜCKGELD 1,49", "Rendu 1,49 €", "Monnaie 1,49", "Vuelto 1,49", "RESTO 1,49", "Change -1.49", "1.49"] {
+            XCTAssertEqual(spent(2000, ["TOTAL 18,51", "Cash 20,00", change]), 1851, change)
+        }
     }
 
-    func testReceivedIsCashOnlyWhenItIsMoreThanTheAmountDue() {
-        XCTAssertEqual(cashRows(in: ["应收 110.60", "实收 200.00", "找零 89.40"]), [1, 2])
-        XCTAssertEqual(cashRows(in: ["应收 110.60", "实收 110.60"]), [])
-        XCTAssertEqual(cashRows(in: ["应收金额", "实收 200.00", "找零 89.40"]), [1, 2], "The amount due wasn't recognized")
-        XCTAssertEqual(cashRows(in: ["现金 200.00", "找零 89.40", "实收 110.60"]), [0, 1], "Here it is what was kept")
+    func testATotalThatFitsIsNeverReplaced() {
+        XCTAssertEqual(spent(11060, chineseRows), 11060)
+        XCTAssertEqual(spent(1851, deliRows), 1851)
+        XCTAssertEqual(spent(11060, ["现金 200.00", "找零 89.40", "实收 110.60"]), 11060)
+        XCTAssertEqual(spent(2500, ["Noodles 20.00", "Drink 5.00", "Total 25.00", "Change 5.00"]), 2500, "The cash wasn't recognized")
+        XCTAssertEqual(spent(1500, ["Subtotal 20.00", "Discount -5.00", "Total 15.00", "Cash 20.00", "Change 5.00"]), 1500)
+        XCTAssertEqual(spent(6500, ["Service Qty Total", "Oil Change 45.00", "Wiper 20.00", "Visa 65.00"]), 6500)
+        // A receipt can explain cash that isn't the labeled total.
+        XCTAssertEqual(spent(6400, ["Total 54.00", "Tip 10.00", "Cash 64.00"]), 6400)
+        XCTAssertEqual(spent(5000, ["Total 80.00", "Deposit 30.00", "Cash 50.00"]), 5000)
+        XCTAssertEqual(spent(1000, ["Total 8.25", "Donation 1.75", "Cash 10.00"]), 1000)
+        XCTAssertEqual(spent(2178, ["Subtotal 20.00", "Tax 1.78", "Total 22.65", "Cash 21.78"]), 2178, "A lower price for cash")
+        XCTAssertEqual(spent(10600, ["合计 100.00", "餐位费 4.00", "打包费 2.00", "实收 106.00", "微信支付"]), 10600)
     }
 
-    func testAmountsOnTheRowBelowTheirCashLabel() {
-        XCTAssertEqual(cashRows(in: ["Total | 18.51", "Cash", "20.00", "Change", "1.49"]), [1, 2, 3, 4])
-        // Labels first and amounts later: the first amount is the total.
-        XCTAssertFalse(cashRows(in: ["Total", "Cash", "Change", "18.51", "20.00", "1.49"]).contains(3))
+    func testOnlyALabeledAdjustmentExplainsTheCash() {
+        XCTAssertEqual(spent(12060, ["合计 120.60", "优惠 -10.00", "现金 200.00", "找零 89.40"], allowingAdjustments: true), 11060)
+        XCTAssertEqual(spent(5400, ["Total 54.00", "Tip 10.00", "Cash 64.00"], allowingAdjustments: true), 6400)
+        for (total, rows) in [(1851, ["Total 18.51", "Cash 20.00", "1.49"]), (11060, ["合计 110.60", "现金 200.00", "找 89.40"]),
+                              (10000, ["合计 100.00", "云闪付 60.00", "现金 40.00"]), (10000, ["Total 100.00", "EBT 60.00", "Cash 40.00"]),
+                              (4500, ["Total 45.00", "Cash 50.00", "Points earned 5.00"]), (6000, ["Total 60.00", "Cash Back 40.00", "Visa 100.00"]),
+                              (4500, ["Total 45.00", "Discover 5.00", "Cash 40.00"])] as [(Int64, [String])] {
+            XCTAssertEqual(spent(total, rows, allowingAdjustments: true), total, rows.joined(separator: " / "))
+        }
+    }
+
+    func testWordsThatOnlyLookLikeCash() {
+        XCTAssertFalse(ReceiptCash(rows: deliRows).isOnlyChange(cents(650)), "Cashew Latte")
+        XCTAssertTrue(ReceiptCash(rows: deliRows).isOnlyChange(cents(149)))
+        XCTAssertFalse(ReceiptCash(rows: ["Oil Change 45.00", "Total 45.00"]).isOnlyChange(cents(4500)))
+        XCTAssertNil(ReceiptCash(rows: ["No exchanges 5.00", "Cashmere Scarf 80.00", "Cashier 12.00", "Cash Discount 1.00", "Cash tip 10.00",
+                                        "Total (Cash) 18.51"]).kept)
     }
 
     // MARK: - Checking what the model read
@@ -103,10 +115,6 @@ final class ReceiptCashAndLimitsTests: XCTestCase {
             .grounded(in: ["Thank you", "Cash | 20.00"]).reconciled()
         XCTAssertEqual(onlyCash.amountToRecord, cents(2000), "Without change it may be exact, so it is filled in")
         XCTAssertFalse(onlyCash.isVerified)
-
-        let change = ReceiptDraft(total: cents(2000), source: .appleIntelligence)
-            .grounded(in: ["Thank you", "Cash | 20.00", "Change"]).reconciled()
-        XCTAssertNil(change.amountToRecord, "Change was given, so the cash isn't what was spent")
     }
 
     func testExactCashKeepsTheTotal() {
@@ -167,8 +175,6 @@ final class ReceiptCashAndLimitsTests: XCTestCase {
 
     func testTotalOnlyReaderWorksOutTheTotalFromTheCash() {
         XCTAssertEqual(totalOnly(["谢谢惠顾", "应收金额", "现金 | 200.00", "找零 | 89.40"]), 110.60)
-        XCTAssertNil(totalOnly(["牛肉面 | 28.00", "可乐 | 5.00", "谢谢惠顾", "现金 | 200.00", "找零"]),
-                     "The change wasn't recognized, and an item would be a wrong guess")
         // A label and its amount as separate fragments on one printed row.
         let fragments: [ReceiptAmountParser.Line] = [
             .init(text: "Thank you", boundingBox: CGRect(x: 0.1, y: 0.40, width: 0.3, height: 0.03)),
@@ -190,8 +196,8 @@ final class ReceiptCashAndLimitsTests: XCTestCase {
         var discount: Int64?
         var tax: Int64?
         var tip: Int64?
-        /// False when the total-only reader can't know, such as with a separate
-        /// price for cards.
+        /// False when the total-only reader keeps the labeled total, such as
+        /// with a separate price for cards.
         var totalOnly: Bool = true
     }
 
@@ -205,8 +211,7 @@ final class ReceiptCashAndLimitsTests: XCTestCase {
             Case(rows: ["Shirt | 50.00", "Total | 50.00", "Coupon | -5.00", "Cash | 45.00"], spent: 4500),
             // "Received" that includes a charge the receipt prints.
             Case(rows: ["红烧肉 | 100.00", "应收 | 100.00", "服务费 | 10.00", "实收 | 110.00", "微信支付"], spent: 11000, tip: 1000),
-            Case(rows: ["红烧肉 | 100.00", "合计 | 100.00", "餐位费 | 6.00", "实收 | 106.00", "支付宝"], spent: 10600),
-            Case(rows: ["红烧肉 | 100.00", "合计 | 100.00", "服务费 | 10.00", "实收 | 200.00", "找零 | 90.00"], spent: 11000, tip: 1000),
+            Case(rows: ["红烧肉 | 100.00", "合计 | 100.00", "餐位费 | 6.00", "实收 | 106.00", "支付宝"], spent: 10600, totalOnly: false),
             // The same words the other way around: paid, received, change.
             Case(rows: ["红烧肉 | 110.60", "付款 | 200.00", "实收 | 110.60", "找零 | 89.40"], spent: 11060),
             Case(rows: ["红烧肉 | 110.60", "应付 | 110.60", "实付 | 200.00", "找零 | 89.40"], spent: 11060, read: 20000),
@@ -218,7 +223,7 @@ final class ReceiptCashAndLimitsTests: XCTestCase {
             Case(rows: ["Dinner | 50.00", "Subtotal | 50.00", "Tax | 4.00", "Total | 54.00", "Tip | 10.00", "Cash | 64.00"],
                  spent: 6400, subtotal: 5000, tax: 400, tip: 1000),
             Case(rows: ["Dinner | 50.00", "Tax | 4.00", "Total | 54.00", "Cash tip | 10.00", "Cash | 64.00"], spent: 6400, tax: 400, tip: 1000),
-            Case(rows: ["Cake | 80.00", "Total | 80.00", "Deposit | 30.00", "Cash | 50.00"], spent: 5000),
+            Case(rows: ["Cake | 80.00", "Total | 80.00", "Deposit | 30.00", "Cash | 50.00"], spent: 5000, totalOnly: false),
             Case(rows: ["Coffee | 4.98", "Total | 4.98", "Rounding | 0.02", "Cash | 5.00"], spent: 500),
             Case(rows: ["牛腩麵 | 55.00", "奶茶 | 20.00", "凍檸茶 | 22.00", "現金 | 97.00"], spent: 9700),
             Case(rows: ["Pizza | 8,00", "Birra | 4,00", "Acqua | 1,50", "Pagamento contanti | 13,50"], spent: 1350),
@@ -233,6 +238,22 @@ final class ReceiptCashAndLimitsTests: XCTestCase {
             // Change under its other names.
             Case(rows: ["Pizza | 12,00", "TOTALE EURO | 12,00", "CONTANTI | 20,00", "RESTO | 8,00"], spent: 1200, read: 2000),
             Case(rows: ["Kaffee | 10,50", "SUMME EUR | 10,50", "BAR | 20,00", "Rückgeld | 9,50"], spent: 1050),
+            // No cash at all, with labels the cash rules could trip over.
+            Case(rows: ["红烧肉 | 68.00", "米饭 | 4.00", "合计: 72.00 优惠: 5.00 实付: 67.00", "微信支付"], spent: 6700, discount: 500),
+            Case(rows: ["酸菜鱼 | 94.00", "合计：94.00 | 应付：84.60", "支付宝 | 84.60"], spent: 8460),
+            Case(rows: ["酸菜鱼 | 94.00", "应收金额：94.00 | 实收金额：84.00", "支付宝"], spent: 8400),
+            Case(rows: ["牛奶 | 12.50", "面包 | 9.90", "合计 | 22.40", "会员优惠总计 | 3.60", "银行卡 | 22.40"], spent: 2240),
+            Case(rows: ["牛奶 | 12.50", "合计 | 12.50", "微信支付 | 12.50", "积分总计 | 320.00"], spent: 1250),
+            Case(rows: ["宫保鸡丁 | 38.00", "合计 | 38.00", "微信支付 | 38.00", "商家实收 | 33.40"], spent: 3800),
+            Case(rows: ["T恤 | 120.00", "總額 | 100.00", "折扣總額 | 20.00", "信用卡 | 100.00"], spent: 10000),
+            Case(rows: ["烤鱼 | 100.00", "应收 | 100.00", "服务费10%", "实收 | 110.00", "微信支付"], spent: 11000),
+            Case(rows: ["叉燒飯 | 52.00", "凍檸茶 | 8.00", "總計 | 60.00", "八達通 | 60.00", "餘額 | 143.20"], spent: 6000),
+            // Cash with the change lost, or with another way to pay.
+            Case(rows: ["Soup | 18.51", "Total | 18.51", "Cash | 20.00", "1.49"], spent: 1851, read: 2000),
+            Case(rows: ["牛肉面 | 110.60", "合计 | 110.60", "现金 | 200.00", "应找 | 89.40"], spent: 11060, read: 20000),
+            Case(rows: ["Menu | 18,00", "TOTAL | 18,00", "ESPECES | 20,00", "MONNAIE | 2,00"], spent: 1800, read: 2000),
+            Case(rows: ["火锅 | 100.00", "合计 | 100.00", "云闪付 | 60.00", "现金 | 40.00"], spent: 10000, read: 4000),
+            Case(rows: ["Groceries | 100.00", "Total | 100.00", "EBT | 60.00", "Cash | 40.00"], spent: 10000, read: 4000),
             // The last total counts when a discount comes in between.
             Case(rows: ["红烧肉 | 120.60", "总金额 | 120.60", "红包 | -10.00", "应付 | 110.60", "微信"], spent: 11060)
         ]
@@ -379,6 +400,11 @@ final class ReceiptCashAndLimitsTests: XCTestCase {
         let morning = january.addingTimeInterval(8 * 3600)
         XCTAssertEqual(try grounded("2024-01-06", ["01/06"], now: morning), "2027-1-6", "At any time of day")
         XCTAssertEqual(try grounded("2024-01-07", ["01/07"], now: morning), "2026-1-7")
+        let tomorrow = try XCTUnwrap(ReceiptNumberParser.date(from: "2027-01-06"))
+        let dayAfter = try XCTUnwrap(ReceiptNumberParser.date(from: "2027-01-07"))
+        let midnight = Calendar.current.startOfDay(for: january)
+        XCTAssertEqual(ReceiptDraft(date: tomorrow, source: .appleIntelligence).reconciled(now: midnight).date, tomorrow)
+        XCTAssertNil(ReceiptDraft(date: dayAfter, source: .appleIntelligence).reconciled(now: midnight).date)
         XCTAssertEqual(try grounded("2023-02-28", ["Feb 28"], now: january), "2026-2-28")
         XCTAssertEqual(try grounded("2024-02-29", ["Feb 29"], now: january), "2024-2-29")
     }
@@ -387,7 +413,7 @@ final class ReceiptCashAndLimitsTests: XCTestCase {
         let now = try XCTUnwrap(ReceiptNumberParser.date(from: "2027-01-05"))
         let april = try XCTUnwrap(ReceiptNumberParser.date(from: "2024-04-26"))
         for row in ["Date: 04/26/2024 | 7:36 PM", "04/26/24", "2024-04-26", "26.04.24", "Apr 26, 2024", "April 26 '24",
-                    "26 Apr 24", "2024年4月26日", "24年4月26日", "Apr 26/24", "4/26 '24", "4/26 | 24"] {
+                    "26 Apr 24", "2024年4月26日", "24年4月26日", "Apr 26/24", "4/26 '24", "4/26 | 24", "Apr 26 ‘24"] {
             XCTAssertEqual(ReceiptDraft.groundedDate(april, in: [row, "Total | 18.51"], now: now), april, row)
         }
         // The day the model read isn't on the receipt, so nothing is guessed.

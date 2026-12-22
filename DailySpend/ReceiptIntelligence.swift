@@ -166,11 +166,11 @@ nonisolated struct ReceiptReader: ReceiptReading {
     static func totalOnly(from pages: [[ReceiptAmountParser.Line]]) -> Double? {
         for page in pages.reversed() {
             let rows = ReceiptTextLayout.rowLines(from: page)
-            if let amount = ReceiptAmountParser.bestAmount(from: rows) { return amount }
-            // Fragments hold a "Cash" label apart from its amount, so they
-            // can't tell the cash handed over from a total.
-            guard !ReceiptDraft.cashPayment(in: rows.map(\.text)).gaveChange else { continue }
-            if let amount = ReceiptAmountParser.bestAmount(from: page) { return amount }
+            guard let amount = ReceiptAmountParser.bestAmount(from: rows) ?? ReceiptAmountParser.bestAmount(from: page) else { continue }
+            // The cash handed over can look just like a total.
+            if let spent = ReceiptCash(rows: rows.map(\.text)).spent(insteadOf: Money(amount), allowingAdjustments: true) {
+                return spent.amount
+            }
         }
         return nil
     }

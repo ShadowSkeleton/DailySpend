@@ -16,17 +16,9 @@ nonisolated enum ReceiptAmountParser {
     /// Two decimal places after a point or a comma, so "12.50", "1,224.50",
     /// "12,00 €", and "1.234,56" all count as prices.
     private static let centsPattern = #"(?:[$€£¥]\s*)?((?:\d{1,3}(?:[,.]\d{3})+|\d+)[.,]\d{2})(?!\d)"#
-
-    /// The change is never the total, and neither is the cash handed over once
-    /// change was given, so the lines that show them are left out.
-    static func bestAmount(from printedLines: [Line]) -> Double? {
-        let lines = printedLines.flatMap { line in
-            ReceiptDraft.separatingCash(in: [line.text]).map { Line(text: $0, boundingBox: line.boundingBox) }
-        }
-        let cash = ReceiptDraft.cashPayment(in: lines.map(\.text))
-        let notSpent = cash.gaveChange ? cash.given.union(cash.change) : cash.change
-        let candidates = lines.enumerated().compactMap { index, line -> (line: Line, amount: Double, priority: Int)? in
-            guard !notSpent.contains(index), let amount = currencyAmount(in: line.text) else { return nil }
+    static func bestAmount(from lines: [Line]) -> Double? {
+        let candidates = lines.compactMap { line -> (line: Line, amount: Double, priority: Int)? in
+            guard let amount = currencyAmount(in: line.text) else { return nil }
             let priority = labelPriority(for: line.text)
             return (line, amount, priority)
         }
@@ -41,9 +33,7 @@ nonisolated enum ReceiptAmountParser {
                     ? lhs.line.boundingBox.minY > rhs.line.boundingBox.minY
                     : lhs.priority < rhs.priority
             }) {
-            // The cash settles which of two printed totals was paid, such as
-            // one before and one after a discount.
-            return cash.spent?.amount ?? labeledTotal.amount
+            return labeledTotal.amount
         }
 
         // Some printers put a label on one line and the currency on the next.
@@ -72,9 +62,13 @@ nonisolated enum ReceiptAmountParser {
             if let amountBelowLabel { return amountBelowLabel.amount }
         }
 
-        // With change given, only cash less change can be the total. An item
-        // or the tax would be a wrong guess.
-        if cash.gaveChange { return cash.spent?.amount }
+        // Chinese receipts name the total in more ways. These come after every
+        // label above, and the lowest one counts, after any discount.
+        if let named = candidates
+            .filter({ $0.priority >= 0 && ReceiptCash.namesAmountDue($0.line.text, orReceived: true) })
+            .min(by: { $0.line.boundingBox.minY < $1.line.boundingBox.minY }) {
+            return named.amount
+        }
 
         // Last resort for receipts whose labels were not recognized. Exclude
         // intermediate amounts and prefer the largest price near the bottom.
@@ -97,14 +91,13 @@ nonisolated enum ReceiptAmountParser {
 
     private static func labelPriority(for text: String) -> Int {
         let normalized = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-        let excludedLabels = ["subtotal", "sub-total", "sales tax", " tax", "tip", "gratuity", "change", "discount", "小计", "小計", "税", "稅", "服务费"]
+        let excludedLabels = ["subtotal", "sub-total", "sales tax", " tax", "tip", "gratuity", "change", "discount", "小计", "税", "服务费"]
         guard !excludedLabels.contains(where: normalized.contains) else { return -1 }
 
-        let strongLabels = ["grand total", "total due", "total amount", "amount due", "balance due", "payment due", "amount payable", "合计", "合計", "总计", "總計", "总额", "總額",
-                            "总金额", "總金額", "应付", "應付", "实付", "實付", "应收", "應收"] + ReceiptDraft.receivedWords
+        let strongLabels = ["grand total", "total due", "total amount", "amount due", "balance due", "payment due", "amount payable", "合计", "总额", "应付", "实付"]
         if strongLabels.contains(where: normalized.contains) { return 1_000 }
 
-        if normalized.range(of: #"\btotal\b"#, options: .regularExpression) != nil {
+        if normalized.range(of: #"\btotal\b"#, options: .regularExpression) != nil || normalized.contains("总计") {
             return 900
         }
         if normalized.contains("balance") || normalized.contains("amount") || normalized.contains("payment") {

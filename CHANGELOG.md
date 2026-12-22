@@ -9,9 +9,9 @@ App Store Connect; check there for what is actually live.
 
 - **Receipts paid in cash record the amount due.** On iPhones without Apple
   Intelligence, a Chinese receipt with 应收金额 110.60 and 现金 200.00 was read
-  as 200.00. DailySpend now tells the cash and the change apart from the
-  total, and uses cash less change when a discount or a tip comes after it.
-  Printed layouts vary, so the amount is still worth a look before saving.
+  as 200.00. DailySpend now checks the cash and the change against the amount
+  due, and corrects the total when they show it was the cash. Printed layouts
+  vary, so the amount is still worth a look before saving.
 - **A scan always finishes.** If the on-device model takes too long, DailySpend
   stops waiting and reads the total only. Long receipts get more time.
 - **Receipt dates printed without a year** use the most recent one, so a
