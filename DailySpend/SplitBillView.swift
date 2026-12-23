@@ -22,6 +22,17 @@ enum SplitMode: String, CaseIterable {
     }
 }
 
+/// Someone's share, to be recorded as an expense.
+struct SplitRecord: Identifiable {
+    let id = UUID()
+    let amount: Double
+    let note: String
+    let category: String
+    let date: Date?
+    /// After it is saved.
+    var onSave: () -> Void = { }
+}
+
 struct SplitBillView: View {
     var themeColor: Color
     var goHome: (() -> Void)?
@@ -31,6 +42,8 @@ struct SplitBillView: View {
     @State private var splitMode: SplitMode = .evenly
     
     // Image Generation & Sharing State
+    /// The share being recorded as an expense.
+    @State private var record: SplitRecord?
     @State private var shareReceipt: ShareReceipt?
     @State private var isGeneratingImage = false
     @State private var showShareError = false
@@ -49,6 +62,7 @@ struct SplitBillView: View {
     @State private var usesStandardView = false
     @State private var printed: PrintedReceipt?
     @State private var isPrintDone = false
+    @State private var isOnScreen = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var posture: DevicePosture {
@@ -118,6 +132,7 @@ struct SplitBillView: View {
                                 onFinish: goHome,
                                 onUpdateReceiptData: { data in currentReceiptData = data },
                                 onRequestShare: generateAndShareImage,
+                                onRecord: { record = $0 },
                                 isPreparingShare: isGeneratingImage,
                                 headerHeight: headerHeight
                             )
@@ -127,6 +142,7 @@ struct SplitBillView: View {
                                 resetTrigger: $triggerReset,
                                 onUpdateReceiptData: { data in currentReceiptData = data },
                                 onRequestShare: generateAndShareImage,
+                                onRecord: { record = $0 },
                                 isPreparingShare: isGeneratingImage,
                                 headerHeight: headerHeight
                             )
@@ -197,12 +213,32 @@ struct SplitBillView: View {
                             Image(systemName: "arrow.counterclockwise")
                         }
                         .tint(.primary)
+                        // Its question would be in the way of the share sheet.
+                        .disabled(isGeneratingImage)
                         .accessibilityLabel(L10n.isZh ? "开始新的一单" : "Start a new split")
                     }
                 }
             }
             .modifier(KeyboardVisibilityReader(isVisible: $isKeyboardVisible))
+            .onAppear { isOnScreen = true }
+            .onDisappear { isOnScreen = false }
             
+            // The form hangs here for both ways of splitting. On a view further in,
+            // iOS makes a new one when the phone folds, and what was typed is gone.
+            .sheet(item: $record) { record in
+                AddExpenseView(
+                    themeColor: themeColor,
+                    prefilledAmount: record.amount,
+                    prefilledNote: record.note,
+                    prefilledCategory: record.category,
+                    prefilledDate: record.date,
+                    onSave: {
+                        self.record = nil
+                        record.onSave()
+                    }
+                )
+                .modifier(SecondPagePresentation(leavesFirstPageUsable: false))
+            }
             .sheet(item: $shareReceipt, onDismiss: { withAnimation(.snappy) { printed = nil } }) { receipt in
                 ShareSheet(items: [receipt.image]) { completed in
                     guard completed else { return }
@@ -261,6 +297,12 @@ struct SplitBillView: View {
                image.size.height > 0 {
                 if posture == .openFlat, let paper = ReceiptImageExporter.paper(data: data, scale: displayScale, accent: themeColor) {
                     await print(image, paper: paper.image, paperEnd: paper.end)
+                    // Someone went to another tab in the meantime.
+                    guard isOnScreen else {
+                        printed = nil
+                        isGeneratingImage = false
+                        return
+                    }
                 }
                 shareReceipt = ShareReceipt(image: image)
             } else {

@@ -551,10 +551,12 @@ struct ScannedTotalNote: View {
                 Image(systemName: words.symbol).foregroundStyle(words.color(themeColor)).accessibilityHidden(true)
                 Text(words.title).fontWeight(.semibold)
                 Button(action: onDismiss) {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary).frame(width: 32, height: 32).contentShape(Rectangle())
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary).frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(L10n.isZh ? "关闭提示" : "Dismiss")
+                .padding(.vertical, -8)
+                .padding(.horizontal, -6)
             }
             .font(.subheadline)
             // The button's room on the right would push the title to the left.
@@ -667,7 +669,7 @@ private struct SplitItemTitle: View {
     let onDelete: () -> Void
 
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
+        HStack(alignment: .center, spacing: 6) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name.isEmpty ? (L10n.isZh ? "项目" : "Item") : item.name)
                     .font(.title3.bold())
@@ -695,10 +697,12 @@ private struct SplitItemTitle: View {
                 .accessibilityIdentifier("item-select-all")
             }
             Button(action: onDelete) {
-                Image(systemName: "trash").foregroundStyle(.red.opacity(0.6)).frame(width: 28, height: 44).contentShape(Rectangle())
+                Image(systemName: "trash").foregroundStyle(.red.opacity(0.6)).frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(L10n.isZh ? "删除项目" : "Delete item")
+            // Its picture ends where the cards end.
+            .padding(.trailing, -10)
         }
         .padding(.horizontal, 4)
     }

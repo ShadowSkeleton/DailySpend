@@ -7,6 +7,7 @@ struct SplitBillEvenlyView: View {
     var onFinish: (() -> Void)?
     var onUpdateReceiptData: ((ReceiptData) -> Void)?
     var onRequestShare: (() -> Void)?
+    var onRecord: ((SplitRecord) -> Void)?
     var isPreparingShare = false
     /// What the tab keeps free at the top of the first of two pages.
     var headerHeight: CGFloat = 0
@@ -31,8 +32,6 @@ struct SplitBillEvenlyView: View {
     /// The scanned bill and its printed tip table, used while the total is unchanged.
     @State private var scannedTip: (bill: Money, guide: ScannedTipGuide)?
     
-    // New: Dedicated state for showing record sheet
-    @State private var showRecordSheet: Bool = false
     
     // MARK: - Computed Values (derived from String input)
     
@@ -184,31 +183,6 @@ struct SplitBillEvenlyView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .sheet(isPresented: $showRecordSheet) {
-            AddExpenseView(
-                themeColor: themeColor,
-                prefilledAmount: recordAmount,
-                prefilledNote: recordNote,
-                prefilledCategory: scannedDraft?.category ?? "Food",
-                prefilledDate: scannedDraft?.date,
-                onSave: {
-                    // 1. 立刻关闭 Sheet
-                    showRecordSheet = false
-
-                    // 2. 几乎立刻跳转回主页 (0.1秒只是为了等待Sheet关闭动画开始)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                        onFinish?()
-                    }
-
-                    // 3. 在跳转完成后（0.6秒后），在后台默默清空表单
-                    // 这样用户就完全看不到数字归零的过程了
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                        resetTrigger = true
-                    }
-                }
-            )
-            .modifier(SecondPagePresentation(leavesFirstPageUsable: false))
-        }
         .receiptScanning(scanner, themeColor: themeColor)
         .onChange(of: resetTrigger) { _, shouldReset in
             if shouldReset {
@@ -489,9 +463,7 @@ struct SplitBillEvenlyView: View {
                 : (L10n.isZh ? "分享完整分账收据" : "Shares the completed split receipt."))
             
             // Record Button - opens the dedicated sheet
-            Button(action: {
-                showRecordSheet = true
-            }) {
+            Button(action: record) {
                 HStack {
                     Image(systemName: "square.and.pencil")
                     Text(L10n.isZh ? "记录我的份额" : "Record My Share")
@@ -505,6 +477,21 @@ struct SplitBillEvenlyView: View {
             .disabled(!canSettle)
             .opacity(canSettle ? 1 : 0.45)
         }
+    }
+
+    private func record() {
+        onRecord?(SplitRecord(amount: recordAmount, note: recordNote, category: scannedDraft?.category ?? "Food", date: scannedDraft?.date) {
+            // 几乎立刻跳转回主页 (0.1秒只是为了等待Sheet关闭动画开始)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                onFinish?()
+            }
+
+            // 在跳转完成后（0.6秒后），在后台默默清空表单
+            // 这样用户就完全看不到数字归零的过程了
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                resetTrigger = true
+            }
+        })
     }
 
     private func applyScannedDraft(_ draft: ReceiptDraft) {

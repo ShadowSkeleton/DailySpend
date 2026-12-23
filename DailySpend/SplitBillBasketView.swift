@@ -13,6 +13,7 @@ struct SplitBillBasketView: View {
     @Binding var resetTrigger: Bool
     var onUpdateReceiptData: ((ReceiptData) -> Void)?
     var onRequestShare: (() -> Void)?
+    var onRecord: ((SplitRecord) -> Void)?
     var isPreparingShare = false
     /// What the tab keeps free at the top of the first of two pages.
     var headerHeight: CGFloat = 0
@@ -36,8 +37,6 @@ struct SplitBillBasketView: View {
     @State private var newItemPrice: Double?
     @FocusState private var focusedField: SplitBasketFocusField?
 
-    // Added state to track which person is currently recording
-    @State private var recordingPerson: SplitPerson?
 
     private enum PersonEditor: Identifiable {
         case add
@@ -83,20 +82,6 @@ struct SplitBillBasketView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Color(uiColor: .systemGroupedBackground))
-        // Sheet for recording expense per person
-        .sheet(item: $recordingPerson) { person in
-            AddExpenseView(
-                themeColor: themeColor,
-                prefilledAmount: session.finalTotal(for: person),
-                prefilledNote: session.generateNote(for: person),
-                prefilledCategory: "Food",
-                prefilledDate: scannedDraft?.date,
-                onSave: {
-                    recordingPerson = nil
-                }
-            )
-            .modifier(SecondPagePresentation(leavesFirstPageUsable: false))
-        }
         .receiptScanning(scanner, themeColor: themeColor)
         .modifier(ScannedItemsQuestion(draft: $draftAwaitingChoice, isAsked: posture == .compact, onChoose: apply))
         .alert(personEditorTitle, isPresented: Binding(get: { personEditor != nil }, set: { if !$0 { personEditor = nil } })) {
@@ -244,7 +229,8 @@ struct SplitBillBasketView: View {
         UIApplication.dismissKeyboard()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
             // Use the freshest computed value when the sheet opens.
-            recordingPerson = person
+            onRecord?(SplitRecord(amount: session.finalTotal(for: person), note: session.generateNote(for: person),
+                                  category: "Food", date: scannedDraft?.date))
         }
     }
 

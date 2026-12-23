@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import DailySpend
 
@@ -100,5 +101,44 @@ final class SplitPagesTests: XCTestCase {
         XCTAssertFalse(KeyboardVisibilityReader.isUp(in: CGRect(x: 0, y: 669, width: 951, height: 0)), "What iOS reports after a turn")
         XCTAssertTrue(KeyboardVisibilityReader.isUp(in: CGRect(x: 0, y: 633, width: 669, height: 318)))
         XCTAssertTrue(KeyboardVisibilityReader.isUp(in: nil))
+    }
+
+    /// Folding changes the layout inside, never the view that holds the bill:
+    /// a new one would start with an empty bill. Each new view reports its
+    /// receipt once when it appears.
+    @MainActor
+    func testFoldingKeepsTheViewThatHoldsTheBill() async throws {
+        final class Phone: ObservableObject { @Published var posture = DevicePosture.compact }
+        struct Host: View {
+            @ObservedObject var phone: Phone
+            let isByItem: Bool
+            let onReport: () -> Void
+            var body: some View {
+                Group {
+                    if isByItem {
+                        SplitBillBasketView(themeColor: .teal, resetTrigger: .constant(false), onUpdateReceiptData: { _ in onReport() })
+                    } else {
+                        SplitBillEvenlyView(themeColor: .teal, resetTrigger: .constant(false), onUpdateReceiptData: { _ in onReport() })
+                    }
+                }
+                .environment(\.devicePosture, phone.posture)
+            }
+        }
+        for isByItem in [false, true] {
+            let phone = Phone()
+            var reports = 0
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 951, height: 669))
+            window.rootViewController = UIHostingController(rootView: Host(phone: phone, isByItem: isByItem) { reports += 1 })
+            window.isHidden = false
+            defer { window.isHidden = true }
+            try await Task.sleep(for: .milliseconds(400))
+            let atFirst = reports
+            XCTAssertGreaterThan(atFirst, 0)
+            for posture in [DevicePosture.openFlat, .tabletop, .compact, .openFlat] {
+                phone.posture = posture
+                try await Task.sleep(for: .milliseconds(250))
+            }
+            XCTAssertEqual(reports, atFirst, isByItem ? "By Item" : "Quick Split")
+        }
     }
 }
