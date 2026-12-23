@@ -63,6 +63,16 @@ final class ReceiptReviewTests: XCTestCase {
         XCTAssertEqual(words(old, with: 1_300).title, "Check 2 things before saving")
     }
 
+    /// Items that leave a question say nothing against the total.
+    func testTheTotalIsJudgedByItself() {
+        var draft = reading(total: 1_290)
+        draft.items[0].price = cents(950)
+        XCTAssertFalse(draft.isVerified)
+        XCTAssertEqual(words(draft, with: 1_290).title, "Filled from receipt")
+        XCTAssertEqual(words(draft, with: 1_290).totalColor(.teal), .green, "10.00, 0.90, and 2.00 are 12.90")
+        XCTAssertEqual(words(reading(total: 1_290, isPrinted: nil), with: 1_290).totalColor(.teal), .teal, "Not found on the receipt")
+    }
+
     /// A receipt without a subtotal is checked by its items.
     func testATotalThatOnlyTheItemsCheck() {
         let draft = ReceiptDraft(items: [.init(name: "Bagel", quantity: 1, price: cents(450)), .init(name: "Tea", quantity: 1, price: cents(300))],
@@ -212,6 +222,25 @@ final class ReceiptReviewTests: XCTestCase {
         XCTAssertFalse(slow.isReading, "Closing the form ends its scan")
         XCTAssertTrue(slow.photo.isEmpty)
         await fulfillment(of: [cancelled], timeout: 5)
+    }
+
+    func testACancelledScanLeavesTheNextOneAlone() async throws {
+        let scanner = ReceiptScanController(reader: Reader(draft: reading(total: 1_290), delay: .milliseconds(300)), showsPhoto: true)
+        var drafts = 0
+        scanner.onDraft = { _ in drafts += 1 }
+        let page = ReceiptPage(image: try blankImage(width: 8, height: 8), orientation: .up)
+        scanner.read([page])
+        try await Task.sleep(for: .milliseconds(50))
+        scanner.cancel()
+        scanner.read([page])
+        // The first one hears of its end now.
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(scanner.isReading)
+        XCTAssertEqual(scanner.photo.count, 1)
+        await waitUntil("The second is read") { drafts > 0 }
+        XCTAssertEqual(drafts, 1)
+        XCTAssertNil(scanner.errorMessage)
+        XCTAssertFalse(scanner.isReading)
     }
 
     /// Every other device never keeps the photo at all.

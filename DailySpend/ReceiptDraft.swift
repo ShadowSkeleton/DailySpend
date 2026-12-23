@@ -171,6 +171,12 @@ nonisolated struct ReceiptDraft: Equatable, Sendable {
         return !items.isEmpty && itemsTotal - (discount ?? .zero) + (tax ?? .zero) + (tip ?? .zero) == total
     }
 
+    /// Whether the total alone agrees with what is printed above it, even when
+    /// something else, such as an item, leaves a question.
+    var isTotalVerified: Bool {
+        isVerified || source == .appleIntelligence && amountToRecord != nil && totalIsPrinted == true && calculatedTotal == amountToRecord
+    }
+
     /// The same reading with the amount that is in the form now. Only the total
     /// is checked again: a misread one can be put right by hand. Another amount
     /// is fine to save, such as one person's part, so it is only pointed out.

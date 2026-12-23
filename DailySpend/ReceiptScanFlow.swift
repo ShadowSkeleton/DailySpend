@@ -86,11 +86,12 @@ final class ReceiptScanController {
                 let draft = try await reader.read(pages)
                 guard !Task.isCancelled else { return }
                 finish(draft)
-            } catch is CancellationError {
-                finish()
             } catch {
+                // Cancelling has ended it already, and another scan may have
+                // begun since.
+                guard !Task.isCancelled else { return }
                 finish()
-                errorMessage = error.localizedDescription
+                if !(error is CancellationError) { errorMessage = error.localizedDescription }
             }
         }
     }
@@ -538,7 +539,7 @@ struct ReceiptDraftWords {
             case .itemsAdjusted, .differentCurrency, .textTruncated: false
             }
         }
-        return isDoubtful ? .orange : draft.isVerified ? .green : themeColor
+        return isDoubtful ? .orange : draft.isTotalVerified ? .green : themeColor
     }
 
     /// A check failed on what was read, not just an older receipt date,
