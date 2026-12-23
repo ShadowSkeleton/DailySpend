@@ -117,14 +117,18 @@ extension Date {
     }
 }
 
-/// Puts a sheet over the second page of an open iPhone Duo. Everywhere else it is the sheet it always was, and it
-/// stays the same sheet when the phone folds.
+/// Puts a sheet over the second page of an open iPhone Duo, and a form over the
+/// whole outer screen of a closed one. Everywhere else it is the sheet it always
+/// was, and it stays the same sheet when the phone folds.
 struct SecondPagePresentation: ViewModifier {
+    /// Off for what iOS lays out itself, such as the share sheet.
+    var isForm = true
     /// Off where a tap on the first page would close the form, or change what
     /// it was filled with.
     var leavesFirstPageUsable = true
     @Environment(\.devicePosture) private var posture
     @Environment(\.deviceFold) private var fold
+    @Environment(\.outerScreen) private var outerScreen
     /// iOS doesn't move an open form while the phone turns, so it is asked again
     /// once the turn is over.
     @State private var turns = 0
@@ -143,6 +147,7 @@ struct SecondPagePresentation: ViewModifier {
                 .presentationSizing(SecondPageSizing(page: isPage ? fold.map(Self.size(beside:)) : nil, turns: turns))
                 .presentationPlacement(isPage ? .trailing : .automatic)
                 .presentationDetents([.large])
+                .presentationCompactAdaptation(isForm && (outerScreen != nil || fold != nil) ? .fullScreenCover : .automatic)
                 .presentationBackgroundInteraction(isPage && leavesFirstPageUsable ? .enabled(upThrough: .large) : .disabled)
                 .task(id: posture) {
                     try? await Task.sleep(for: .milliseconds(700))

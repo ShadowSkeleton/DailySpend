@@ -36,6 +36,7 @@ struct HomeView: View {
     /// Connects the open form with the page beside it.
     @State private var form = ExpenseFormLink()
     @Environment(\.devicePosture) private var posture
+    @Environment(\.outerScreen) private var outerScreen
     @State private var expensePendingDeletion: Expense?
     @State private var showDeleteConfirmation = false
     @State private var showDeleteError = false
@@ -103,6 +104,9 @@ struct HomeView: View {
                                         .font(.caption)
                                         .textCase(nil)
                                 }
+                                // Beside the column of buttons iOS leaves out
+                                // this margin, but not the cards'.
+                                .padding(.trailing, outerScreen == nil ? 0 : 16)
                                 .font(.headline)
                                 .foregroundStyle(.secondary)
                             ) {

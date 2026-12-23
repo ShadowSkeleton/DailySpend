@@ -79,8 +79,25 @@ nonisolated enum DevicePosture: Equatable {
     }
 }
 
+/// The outer screen of a closed iPhone Duo. It keeps the time and the buttons
+/// in a column on the right.
+nonisolated struct OuterScreen: Equatable {
+    var column: CGFloat
+    var middle: CGFloat
+
+    /// Nil on every other device and in every other pose: those have the same
+    /// room on both sides while they are upright.
+    init?(leading: CGFloat, trailing: CGFloat, window: CGSize, posture: DevicePosture) {
+        guard posture == .compact, window.width < window.height, trailing - leading >= 40 else { return nil }
+        column = trailing - leading
+        middle = window.width / 2
+    }
+}
+
 extension EnvironmentValues {
     @Entry var devicePosture: DevicePosture = .compact
+    /// It changes together with the posture.
+    @Entry var outerScreen: OuterScreen?
     /// Where the phone folds, in global coordinates. It changes together with
     /// the posture, so two pages never meet anywhere else first.
     @Entry var deviceFold: DeviceFold?
@@ -103,6 +120,7 @@ extension View {
 private struct DevicePostureReader: ViewModifier {
     private nonisolated struct Reading: Equatable {
         var posture = DevicePosture.compact
+        var outerScreen: OuterScreen?
         var fold: DeviceFold?
     }
 
@@ -111,13 +129,16 @@ private struct DevicePostureReader: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(\.devicePosture, reading.posture)
+            .environment(\.outerScreen, reading.outerScreen)
             .environment(\.deviceFold, reading.fold)
             .onGeometryChange(for: Reading.self) { proxy in
                 // The whole window: the keyboard takes away from the size, and
                 // the page someone is typing on must not go because of it.
                 let insets = proxy.safeAreaInsets, fold = proxy.deviceFold
                 let window = CGSize(width: proxy.size.width + insets.leading + insets.trailing, height: proxy.size.height + insets.top + insets.bottom)
-                return Reading(posture: DevicePosture(fold: fold?.moved(by: CGPoint(x: insets.leading, y: insets.top)), size: window),
+                let posture = DevicePosture(fold: fold?.moved(by: CGPoint(x: insets.leading, y: insets.top)), size: window)
+                return Reading(posture: posture,
+                               outerScreen: OuterScreen(leading: insets.leading, trailing: insets.trailing, window: window, posture: posture),
                                fold: fold?.moved(by: proxy.frame(in: .global).origin))
             } action: { reading = $0 }
     }

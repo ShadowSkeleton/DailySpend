@@ -742,6 +742,158 @@ final class DuoUITests: XCTestCase {
 
     // MARK: - Split Bill on a table
 
+    // MARK: - The outer screen
+
+    /// The phone is closed. These also run with the suite on a closed Duo.
+    @MainActor
+    private func openClosed(isChinese: Bool = false, _ extra: [String] = []) throws {
+        app.launchArguments = ["-ui-testing", "-seed-demo-data", "-duo-two-pages",
+                               "-AppleLanguages", isChinese ? "(zh-Hans)" : "(en)", "-AppleLocale", isChinese ? "zh_CN" : "en_US"] + extra
+        app.launch()
+        XCTAssertTrue(app.buttons["home-scan-receipt"].firstMatch.waitForExistence(timeout: patience))
+        let window = app.windows.firstMatch.frame
+        try XCTSkipUnless(window.width > 440 && window.width < 500 && window.height < 700, "Needs a closed iPhone Duo")
+    }
+
+    /// Nothing is under the column of buttons, whose left edge the cards keep.
+    @MainActor
+    private var column: CGFloat { app.windows.firstMatch.frame.maxX - 84 }
+
+    /// While an amount is typed it has the whole screen, in the middle, with
+    /// Save. Everything else is there again once the keypad is gone.
+    @MainActor
+    func testNewExpenseOnTheOuterScreen() throws {
+        try openClosed()
+        let middle = app.windows.firstMatch.frame.midX
+        let add = app.buttons["Add expense"].firstMatch, amount = app.textFields["expense-amount"].firstMatch
+        let save = app.buttons["Save"], scan = app.buttons["scan-receipt"].firstMatch, quickAdd = app.textViews["quick-entry-field"].firstMatch
+        add.tap()
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: patience))
+        XCTAssertTrue(app.buttons["keyboard-dismiss"].waitForExistence(timeout: patience))
+        XCTAssertTrue(amount.isHittable)
+        XCTAssertTrue(scan.isHittable)
+        XCTAssertLessThan(scan.frame.maxY, save.frame.minY, "The whole amount is above Save")
+        XCTAssertLessThanOrEqual(save.frame.maxY, app.keyboards.element.frame.minY + 1)
+        XCTAssertEqual(scan.frame.midX, middle, accuracy: 2)
+        XCTAssertEqual(save.frame.midX, middle, accuracy: 2)
+        XCTAssertFalse(app.buttons["Grocery"].firstMatch.isHittable, "The amount is alone")
+        picture("100 Outer screen, New Expense")
+
+        // Nothing typed: the form starts at its top, with Quick Add.
+        app.buttons["keyboard-dismiss"].tap()
+        XCTAssertTrue(app.staticTexts["Quick Add"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.staticTexts["Quick Add"].isHittable)
+        picture("101 Outer screen, keypad away")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(amount.waitForNonExistence(timeout: patience))
+
+        add.tap()
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: patience))
+        amount.typeText("12.5")
+        picture("102 Outer screen, typing")
+        app.buttons["keyboard-dismiss"].tap()
+        waitForAmount("12.50")
+        let transport = app.buttons["Transport"].firstMatch
+        XCTAssertTrue(transport.isHittable, "The categories follow the amount")
+        XCTAssertLessThanOrEqual(transport.frame.maxX, column)
+        transport.tap()
+        picture("103 Outer screen, a category")
+        XCTAssertFalse(app.staticTexts["-$12.50"].exists, "Nothing is saved before Save")
+        save.tap()
+        XCTAssertTrue(app.staticTexts["-$12.50"].waitForExistence(timeout: patience))
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "-$12.50")).count, 1)
+        XCTAssertFalse(quickAdd.exists)
+    }
+
+    @MainActor
+    func testLongAmountsAndEditingOnTheOuterScreen() throws {
+        try openClosed()
+        let amount = app.textFields["expense-amount"].firstMatch
+        app.buttons["Add expense"].firstMatch.tap()
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: patience))
+        amount.typeText("123456.78")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertLessThanOrEqual(amount.frame.maxX, column, "Clear of the column")
+        XCTAssertGreaterThan(amount.frame.minX, 40, "Its currency has room as well")
+        picture("104 Outer screen, a long amount")
+        // Dragging the form puts the keypad away, too.
+        let start = app.staticTexts["Amount"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 160)))
+        XCTAssertTrue(app.keyboards.element.waitForNonExistence(timeout: patience))
+        XCTAssertTrue(app.staticTexts["Quick Add"].waitForExistence(timeout: patience), "Pulled down, the form shows its top")
+        picture("104 Outer screen, pulled down")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(amount.waitForNonExistence(timeout: patience))
+
+        app.staticTexts["[Demo] Coffee at Atlas"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Edit Expense"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.buttons["Grocery"].firstMatch.isHittable)
+        picture("105 Outer screen, Edit Expense")
+        amount.tap()
+        XCTAssertTrue(app.buttons["keyboard-dismiss"].waitForExistence(timeout: patience))
+        XCTAssertFalse(app.buttons["Grocery"].firstMatch.isHittable)
+        XCTAssertLessThan(amount.frame.maxY, app.buttons["Save"].frame.minY)
+        picture("106 Outer screen, editing the amount")
+        app.buttons["keyboard-dismiss"].tap()
+        XCTAssertTrue(app.buttons["Grocery"].firstMatch.waitForExistence(timeout: patience))
+        app.swipeUp()
+        app.swipeUp()
+        XCTAssertTrue(app.buttons["Delete"].firstMatch.isHittable, "The end of the form is in reach")
+        app.buttons["Cancel"].tap()
+    }
+
+    /// The result, the amount, and the first categories fit without scrolling.
+    @MainActor
+    func testAScanOnTheOuterScreen() throws {
+        try openClosed(sample + ["-quickAddUsed", "YES"])
+        let amount = app.textFields["expense-amount"].firstMatch
+        app.buttons["home-scan-receipt"].firstMatch.tap()
+        waitForResult("Amounts check out")
+        waitForAmount("42.51")
+        XCTAssertGreaterThan(amount.frame.minY, result.frame.maxY, "The amount is under what the scan says")
+        XCTAssertTrue(amount.isHittable)
+        XCTAssertTrue(app.buttons["Food"].firstMatch.isHittable)
+        XCTAssertFalse(app.images["receipt-photo"].exists, "Its photo is for the open phone")
+        picture("107 Outer screen, a scan")
+        amount.tap()
+        XCTAssertTrue(app.buttons["keyboard-dismiss"].waitForExistence(timeout: patience))
+        amount.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 2) + "15")
+        app.buttons["keyboard-dismiss"].tap()
+        waitForResult("The receipt comes to $42.51, but the form has $42.15.")
+        picture("108 Outer screen, another amount")
+        app.buttons["Dismiss"].firstMatch.tap()
+        XCTAssertTrue(result.waitForNonExistence(timeout: patience))
+        XCTAssertTrue(app.staticTexts["Quick Add"].waitForExistence(timeout: patience))
+    }
+
+    @MainActor
+    func testTheOuterScreenInOtherLanguagesAndSizes() throws {
+        try openClosed(isChinese: true, ["-ui-test-receipt"])
+        picture("109 Outer screen, Chinese Home")
+        app.buttons["添加账单"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["keyboard-dismiss"].waitForExistence(timeout: patience))
+        app.textFields["expense-amount"].firstMatch.typeText("36")
+        XCTAssertLessThan(app.buttons["scan-receipt"].firstMatch.frame.maxY, app.buttons["保存"].frame.minY)
+        picture("110 Outer screen, Chinese")
+        app.buttons["取消"].tap()
+        XCTAssertTrue(app.buttons["取消"].waitForNonExistence(timeout: patience))
+        app.buttons["home-scan-receipt"].firstMatch.tap()
+        XCTAssertTrue(result.waitForExistence(timeout: patience))
+        picture("111 Outer screen, Chinese scan")
+        app.terminate()
+
+        XCUIDevice.shared.appearance = .dark
+        defer { XCUIDevice.shared.appearance = .light }
+        try openClosed(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"])
+        app.buttons["Add expense"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["keyboard-dismiss"].waitForExistence(timeout: patience))
+        app.textFields["expense-amount"].firstMatch.typeText("4.5")
+        XCTAssertLessThan(app.buttons["scan-receipt"].firstMatch.frame.maxY, app.buttons["Save"].frame.minY)
+        picture("112 Outer screen, larger text")
+        app.buttons["keyboard-dismiss"].tap()
+        picture("113 Outer screen, larger text, keypad away")
+    }
+
     /// The phone stands like a small laptop: upright, and partly open.
     @MainActor
     private func openPropped(_ extra: [String] = []) throws {

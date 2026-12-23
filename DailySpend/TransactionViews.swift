@@ -32,7 +32,11 @@ struct AddExpenseView: View {
     /// The amount once typing rests, to check it against the receipt.
     @State private var restingAmount: Money?
     @State private var sections = FormSection.usual
+    @State private var didFold = false
     @Environment(\.devicePosture) private var posture
+    @Environment(\.outerScreen) private var outerScreen
+    /// What the form shows at once, above Save and the keyboard.
+    @State private var room: CGFloat?
     @State private var hasAppeared = false
     @FocusState private var isInputActive: Bool
     @State private var showsKeyboardButton = false
@@ -59,13 +63,16 @@ struct AddExpenseView: View {
 
     /// On an open iPhone Duo the page beside the form shows the receipt.
     private var isBesideReceipt: Bool { posture == .openFlat && form?.receipt != nil }
+    /// After a scan the amount comes first: next to its receipt, or in sight on
+    /// the small outer screen.
+    private var isAmountFirst: Bool { isBesideReceipt || outer.isOn && showsDraftBanner && appliedDraft != nil }
+    private var outer: OuterForm { OuterForm(screen: outerScreen, isTypingAmount: isInputActive) }
 
     private enum FormSection: String {
         case quickEntry, amount, category, details
 
         static let usual: [FormSection] = [.quickEntry, .amount, .category, .details]
-        /// The amount first, next to the receipt it is checked against.
-        static let besideReceipt: [FormSection] = [.amount, .category, .details, .quickEntry]
+        static let amountFirst: [FormSection] = [.amount, .category, .details, .quickEntry]
     }
     
     var body: some View {
@@ -75,26 +82,28 @@ struct AddExpenseView: View {
                     ScrollView {
                         VStack(spacing: 24) {
                             if showsDraftBanner, !isBesideReceipt, let draft = appliedDraft {
-                                ReceiptDraftBanner(draft: DuoFeatures.twoPages ? draft.checked(with: restingAmount) : draft, context: .expense, themeColor: themeColor) {
+                                ReceiptDraftBanner(draft: DuoFeatures.twoPages ? draft.checked(with: restingAmount) : draft, context: .expense, themeColor: themeColor, isOnPage: outer.isOn) {
                                     withAnimation { showsDraftBanner = false }
                                     form?.dismissReceipt()
                                 }
-                                .padding(.horizontal)
+                                .padding(.horizontal, outer.isOn ? 20 : nil)
+                                .opacity(outer.isAmountAlone ? 0 : 1)
                             }
                             // Each stays the same view in either order, so
                             // folding the phone loses nothing typed in it.
                             ForEach(sections, id: \.self) { section in
                                 switch section {
-                                case .quickEntry: quickEntrySection.id("quick-entry")
+                                case .quickEntry: quickEntrySection.id("quick-entry").opacity(outer.isAmountAlone ? 0 : 1)
                                 case .amount: amountSection.id("amount-section")
-                                case .category: categorySection
-                                case .details: detailsSection
+                                case .category: categorySection.opacity(outer.isAmountAlone ? 0 : 1)
+                                case .details: detailsSection.opacity(outer.isAmountAlone ? 0 : 1)
                                 }
                             }
                             Spacer().frame(height: 100)
-                        }.padding(.vertical, 20)
+                        }.padding(.vertical, outer.isOn ? 8 : 20)
+                            .id(OuterFormScrolling.top)
                     }
-                    .scrollDismissesKeyboard(.interactively)
+                    .modifier(OuterFormScrolling(form: outer, hasAmount: amount != nil, room: $room, proxy: proxy))
                     // As in 1.0, the categories sit above the keyboard while
                     // an amount is typed; Quick Add is a short scroll up.
                     .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidChangeNotification)) { _ in
@@ -102,15 +111,17 @@ struct AddExpenseView: View {
                         hasRevealedCategories = true
                         withAnimation(.snappy) { proxy.scrollTo("amount-section", anchor: .top) }
                     }
-                    // The result comes and goes above the form when the phone
-                    // folds. The field in use comes back into sight, but not
-                    // before the keyboard rests: that would drag it away.
-                    .onChange(of: isBesideReceipt) { _, _ in
-                        Task {
-                            try? await Task.sleep(for: .milliseconds(700))
-                            guard isInputActive || isQuickEntryFocused else { return }
-                            withAnimation(.snappy) { proxy.scrollTo(isInputActive ? "amount-section" : "quick-entry", anchor: .top) }
-                        }
+                    .onChange(of: showsDraftBanner) { _, isShown in
+                        if isShown, outer.isOn { withAnimation(.snappy) { proxy.scrollTo(OuterFormScrolling.top, anchor: .top) } }
+                    }
+                    // The form looks different when the phone has folded. The
+                    // field in use comes back into sight, but not before the
+                    // keyboard rests: that would drag it away.
+                    .onChange(of: posture) { _, _ in didFold = true }
+                    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                        guard didFold, isInputActive || isQuickEntryFocused else { return }
+                        didFold = false
+                        withAnimation(.snappy) { proxy.scrollTo(isInputActive ? "amount-section" : "quick-entry", anchor: .top) }
                     }
                 }
 
@@ -125,13 +136,14 @@ struct AddExpenseView: View {
                     .controlSize(.large)
                     .disabled(!isValidAmount)
                     .padding(.horizontal).padding(.top, 12).padding(.bottom, 8)
-                }.background(cardBackground)
+                }.modifier(FormSaveBar(form: outer, background: cardBackground))
             }
             // The page beside it shows the reading. Cancel still works.
             .disabled(scanner.isReading && form != nil && posture == .openFlat)
             .navigationTitle(L10n.newExpense)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                OuterFormTitle(form: outer, title: L10n.newExpense)
                 ToolbarItem(placement: .cancellationAction) { Button(L10n.cancel) { dismiss() }.tint(.primary) }
                 // Keep this away from the keyboard accessory row. On current
                 // iOS releases that row can visually collide with the sticky
@@ -180,9 +192,12 @@ struct AddExpenseView: View {
                 try? await Task.sleep(for: .milliseconds(isInputActive ? 700 : 0))
                 if !Task.isCancelled { restingAmount = amount.map(Money.init) }
             }
-            .onChange(of: isBesideReceipt, initial: true) { _, isBesideReceipt in
+            .modifier(TypingThroughFolding(field: isInputActive ? FormSection.amount : isQuickEntryFocused ? .quickEntry : nil) { field in
+                if field == .amount { isInputActive = true } else { isQuickEntryFocused = true }
+            })
+            .onChange(of: isAmountFirst, initial: true) { _, isAmountFirst in
                 // Quick Add would move out of sight under someone's hands.
-                if !isQuickEntryFocused { sections = isBesideReceipt ? FormSection.besideReceipt : FormSection.usual }
+                if !isQuickEntryFocused { sections = isAmountFirst ? FormSection.amountFirst : FormSection.usual }
             }
             .onChange(of: form?.dismissals) { _, _ in withAnimation { showsDraftBanner = false } }
             .alert(L10n.isZh ? "无法保存支出" : "Couldn’t Save Expense", isPresented: $showSaveError) {
@@ -190,7 +205,7 @@ struct AddExpenseView: View {
             } message: {
                 Text(saveErrorMessage)
             }
-            .background(Color(.systemGroupedBackground))
+            .background { FormSurface(form: outer, themeColor: themeColor) }
         }
     }
     
@@ -300,7 +315,7 @@ struct AddExpenseView: View {
             }
             ReceiptScanButton(controller: scanner, themeColor: themeColor)
                 .padding(.top, 4)
-        }.frame(maxWidth: .infinity).padding(.vertical, 24).background { RoundedRectangle(cornerRadius: 20).fill(themeColor.opacity(0.1)) }.padding(.horizontal)
+        }.modifier(OuterAmount(form: outer, room: room, themeColor: themeColor))
     }
     
     var categorySection: some View {
@@ -398,7 +413,8 @@ struct AddExpenseView: View {
             appliedDraft = draft
             showsDraftBanner = true
         }
-        isInputActive = draft.amountToRecord == nil
+        // On the outer screen the keypad would hide what the scan says.
+        isInputActive = draft.amountToRecord == nil && !outer.isOn
     }
 
     /// The category this person chose last time at the same store. Their own
@@ -468,6 +484,10 @@ struct EditExpenseView: View {
     
     let columns = [GridItem(.adaptive(minimum: 75))]
     let cardBackground = Color(uiColor: .secondarySystemGroupedBackground)
+    @Environment(\.outerScreen) private var outerScreen
+    @State private var room: CGFloat?
+
+    private var outer: OuterForm { OuterForm(screen: outerScreen, isTypingAmount: isInputActive) }
 
     private var isValidAmount: Bool {
         ExpenseInputValidator.isValidAmount(amount)
@@ -487,22 +507,27 @@ struct EditExpenseView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                ScrollView {
-                    VStack(spacing: 24) {
-                        amountSection
-                        categorySection
-                        detailsSection
-                        Button(L10n.deleteTransaction, role: .destructive) { showDeleteConfirmation = true }
-                            .buttonStyle(.bordered)
-                            .tint(.red)
-                            .controlSize(.large)
-                            .frame(maxWidth: .infinity, alignment: .center)
-                            .padding(.horizontal)
-                            .padding(.top, 10)
-                        Spacer().frame(height: 100)
-                    }.padding(.vertical, 20)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 24) {
+                            amountSection.id("amount-section")
+                            Group {
+                                categorySection
+                                detailsSection
+                                Button(L10n.deleteTransaction, role: .destructive) { showDeleteConfirmation = true }
+                                    .buttonStyle(.bordered)
+                                    .tint(.red)
+                                    .controlSize(.large)
+                                    .frame(maxWidth: .infinity, alignment: .center)
+                                    .padding(.horizontal)
+                                    .padding(.top, 10)
+                            }
+                            .opacity(outer.isAmountAlone ? 0 : 1)
+                            Spacer().frame(height: 100)
+                        }.padding(.vertical, outer.isOn ? 8 : 20)
+                    }
+                    .modifier(OuterFormScrolling(form: outer, hasAmount: true, room: $room, proxy: proxy))
                 }
-                .scrollDismissesKeyboard(.interactively)
                 
                 VStack {
                     Button(action: saveChanges) {
@@ -513,11 +538,12 @@ struct EditExpenseView: View {
                     .controlSize(.large)
                     .disabled(!isValidAmount)
                     .padding(.horizontal).padding(.vertical)
-                }.background(cardBackground)
+                }.modifier(FormSaveBar(form: outer, background: cardBackground))
             }
             .navigationTitle(L10n.editExpense)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                OuterFormTitle(form: outer, title: L10n.editExpense)
                 ToolbarItem(placement: .cancellationAction) { Button(L10n.cancel) { dismiss() }.tint(.primary) }
                 ToolbarItem(placement: .topBarTrailing) {
                     if showsKeyboardButton {
@@ -528,7 +554,8 @@ struct EditExpenseView: View {
             .modifier(SettledKeyboardButton(isFocused: isInputActive, isShown: $showsKeyboardButton))
             .modifier(ExpenseFormFollower(form: form, category: $category, date: $date))
             .modifier(FixedFormBar())
-            .background(Color(.systemGroupedBackground))
+            .modifier(TypingThroughFolding(field: isInputActive ? true : nil) { _ in isInputActive = true })
+            .background { FormSurface(form: outer, themeColor: themeColor) }
             .alert(L10n.deleteExpenseTitle, isPresented: $showDeleteConfirmation) {
                 Button(L10n.cancel, role: .cancel) { }
                 Button(L10n.deleteTransaction, role: .destructive, action: deleteExpense)
@@ -551,7 +578,7 @@ struct EditExpenseView: View {
                 isFocused: $isInputActive,
                 themeColor: themeColor
             )
-        }.frame(maxWidth: .infinity).padding(.vertical, 24).background { RoundedRectangle(cornerRadius: 20).fill(themeColor.opacity(0.1)) }.padding(.horizontal)
+        }.modifier(OuterAmount(form: outer, room: room, themeColor: themeColor))
     }
     
     var categorySection: some View {

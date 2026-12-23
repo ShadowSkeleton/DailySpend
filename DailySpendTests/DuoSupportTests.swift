@@ -147,4 +147,40 @@ final class DuoSupportTests: XCTestCase {
         XCTAssertEqual(log.hidden, ["second"])
         XCTAssertEqual(Set(log.shown["second"] ?? []).count, 2, "The second page starts anew after the compact layout")
     }
+
+    // MARK: - The outer screen
+
+    func testOnlyAClosedDuoHasAColumnOnOneSide() throws {
+        func screen(_ leading: CGFloat, _ trailing: CGFloat, _ width: CGFloat, _ height: CGFloat, _ posture: DevicePosture = .compact) -> OuterScreen? {
+            OuterScreen(leading: leading, trailing: trailing, window: CGSize(width: width, height: height), posture: posture)
+        }
+        let closed = try XCTUnwrap(screen(0, 84, 466, 678))
+        XCTAssertEqual(closed.column, 84)
+        XCTAssertEqual(closed.middle, 233)
+        XCTAssertNil(screen(0, 0, 390, 844), "iPhone 17e")
+        XCTAssertNil(screen(62, 62, 956, 440), "A large iPhone on its side")
+        XCTAssertNil(screen(0, 62, 956, 440), "Even if only one side were kept free")
+        XCTAssertNil(screen(0, 0, 834, 1_194), "iPad")
+        XCTAssertNil(screen(0, 84, 951, 669, .openFlat), "Open, the pages have their own layout")
+        XCTAssertNil(screen(0, 0, 669, 951, .tabletop))
+        XCTAssertNil(screen(0, 0, 669, 951), "Open and upright")
+    }
+
+    /// iOS reports the folding and the end of typing in either order.
+    func testTypingGoesOnOnlyAfterFolding() {
+        let now = Date()
+        XCTAssertNil(FoldedWhileTyping().moment)
+        XCTAssertNil(FoldedWhileTyping(folded: now).moment, "Nobody was typing")
+        XCTAssertNil(FoldedWhileTyping(stopped: now).moment, "The keypad was put away by hand")
+        XCTAssertEqual(FoldedWhileTyping(folded: now, stopped: now.addingTimeInterval(0.4)).moment, now.addingTimeInterval(0.4))
+        XCTAssertEqual(FoldedWhileTyping(folded: now, stopped: now.addingTimeInterval(-0.4)).moment, now)
+        XCTAssertNil(FoldedWhileTyping(folded: now, stopped: now.addingTimeInterval(-30)).moment, "Put away long before")
+    }
+
+    func testTheAmountIsAloneOnlyOnTheOuterScreen() {
+        let screen = OuterScreen(leading: 0, trailing: 84, window: CGSize(width: 466, height: 678), posture: .compact)
+        XCTAssertTrue(OuterForm(screen: screen, isTypingAmount: true).isAmountAlone)
+        XCTAssertFalse(OuterForm(screen: screen, isTypingAmount: false).isAmountAlone)
+        XCTAssertFalse(OuterForm(screen: nil, isTypingAmount: true).isAmountAlone)
+    }
 }
