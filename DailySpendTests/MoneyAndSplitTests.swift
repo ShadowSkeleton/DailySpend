@@ -649,6 +649,9 @@ final class MoneyAndSplitTests: XCTestCase {
         for (text, amount) in [("1,234.5", 1234.5), ("1,234", 1234), ("1,23", 123), ("1,2", 12), ("1,", 1)] {
             XCTAssertEqual(read(text, us), amount, text)
         }
+        // Pasted with a currency or with spaces.
+        for (text, amount) in [("$1,500", 1500), ("1500元", 1500), ("￥36", 36), (" 12.5 ", 12.5)] { XCTAssertEqual(read(text, us), amount, text) }
+        for space in [" ", "\u{00A0}", "\u{202F}"] { XCTAssertEqual(read("1\(space)234,56", Locale(identifier: "fr_FR")), 1234.56) }
         // Not a number: nothing can be saved, not even the part before it.
         for text in ["", ".", "4.5.6", "1.002.34", "4.005.67"] { XCTAssertNil(read(text, us), text) }
     }

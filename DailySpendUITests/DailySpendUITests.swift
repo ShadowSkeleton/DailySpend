@@ -780,6 +780,12 @@ final class DailySpendUITests: XCTestCase {
         budget.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8))
         XCTAssertEqual(budget.value as? String, "0", "Empty, showing its placeholder")
         check(budget, "Budget")
+        // Text that isn't a number changes nothing; it used to save 0.
+        budget.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+        budget.typeText("..5")
+        waitForValue("12..5", of: budget, "Budget")
+        app.buttons["keyboard-dismiss"].tap()
+        waitForValue("12", of: budget, "Budget")
         attachScreenshot(named: "Number fields in Settings")
         budgetSwitch.switches.firstMatch.tap()
     }
