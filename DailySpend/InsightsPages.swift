@@ -18,6 +18,9 @@ struct InsightsPages: View {
 
     /// Without a navigation bar the pages begin at the very top of the screen.
     static let top: CGFloat = 28
+    /// A card that fills its page ends this far above the edge of the screen,
+    /// clear of the line at the bottom.
+    static let bottom: CGFloat = 20
 
     var body: some View {
         let now = Date()
@@ -90,12 +93,13 @@ private struct InsightsMonthPage: View {
                     }
                 }
                 .padding(.top, InsightsPages.top)
-                .padding(.bottom, 16)
+                .padding(.bottom, InsightsPages.bottom)
                 // The chart takes what the page has left. Larger text scrolls.
                 .frame(minHeight: page.size.height, alignment: .top)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
+        .ignoresSafeArea(.container, edges: .bottom)
     }
 }
 

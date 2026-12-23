@@ -14,6 +14,8 @@ struct AddExpenseView: View {
     var prefilledDate: Date?
     /// A receipt already read elsewhere, such as from the Home scan button.
     var prefilledDraft: ReceiptDraft?
+    /// The page beside the form on an open iPhone Duo.
+    var form: ExpenseFormLink? = nil
     
     // ✨ 新增：保存成功后的回调
     var onSave: (() -> Void)? = nil
@@ -124,6 +126,8 @@ struct AddExpenseView: View {
                 }
             }
             .modifier(SettledKeyboardButton(isFocused: isInputActive, isShown: $showsKeyboardButton))
+            .modifier(ExpenseFormFollower(form: form, category: $category, date: $date))
+            .modifier(FixedFormBar())
             .receiptScanning(scanner, themeColor: themeColor)
             .alert(L10n.isZh ? "无法保存支出" : "Couldn’t Save Expense", isPresented: $showSaveError) {
                 Button(L10n.ok, role: .cancel) { }
@@ -393,6 +397,7 @@ struct EditExpenseView: View {
     @Environment(\.dismiss) private var dismiss
     var expense: Expense
     var themeColor: Color
+    var form: ExpenseFormLink?
     
     @State private var amount: Double
     @State private var category: String
@@ -412,9 +417,10 @@ struct EditExpenseView: View {
         ExpenseInputValidator.isValidAmount(amount)
     }
     
-    init(expense: Expense, themeColor: Color) {
+    init(expense: Expense, themeColor: Color, form: ExpenseFormLink? = nil) {
         self.expense = expense
         self.themeColor = themeColor
+        self.form = form
         _amount = State(initialValue: expense.normalizedAmount)
         _category = State(initialValue: expense.category)
         _note = State(initialValue: expense.displayNote)
@@ -464,6 +470,8 @@ struct EditExpenseView: View {
                 }
             }
             .modifier(SettledKeyboardButton(isFocused: isInputActive, isShown: $showsKeyboardButton))
+            .modifier(ExpenseFormFollower(form: form, category: $category, date: $date))
+            .modifier(FixedFormBar())
             .background(Color(.systemGroupedBackground))
             .alert(L10n.deleteExpenseTitle, isPresented: $showDeleteConfirmation) {
                 Button(L10n.cancel, role: .cancel) { }

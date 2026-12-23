@@ -213,9 +213,35 @@ struct InteractivePieChart: View {
     let themeColor: Color
     let cardBackground: Color
 
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Image(systemName: "chart.pie.fill")
+                    .foregroundStyle(themeColor)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.spendingBreakdown).font(.headline)
+                }
+            }
+
+            CategoryRing(expenses: expenses, selectedCategoryName: $selectedCategoryName)
+                .frame(height: 260)
+        }
+        .padding(24)
+        .background(RoundedRectangle(cornerRadius: 24).fill(cardBackground).shadow(color: .black.opacity(0.03), radius: 15))
+        .padding(.horizontal)
+    }
+}
+
+/// The ring of categories with the total, or the picked one, in its middle.
+struct CategoryRing: View {
+    let expenses: [Expense]
+    @Binding var selectedCategoryName: String?
+
     var totalAmount: Double { expenses.reduce(0) { $0 + $1.normalizedAmount } }
 
-    var categoryStats: [(name: String, displayName: String, total: Double, color: Color)] {
+    var categoryStats: [(name: String, displayName: String, total: Double, color: Color)] { Self.stats(of: expenses) }
+
+    static func stats(of expenses: [Expense]) -> [(name: String, displayName: String, total: Double, color: Color)] {
         let grouped = Dictionary(grouping: expenses, by: { $0.category })
         return grouped.map { (key, value) in
             let total = value.reduce(0) { $0 + $1.normalizedAmount }
@@ -237,15 +263,7 @@ struct InteractivePieChart: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Image(systemName: "chart.pie.fill")
-                    .foregroundStyle(themeColor)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.spendingBreakdown).font(.headline)
-                }
-            }
-
+        GeometryReader { space in
             ZStack {
                 Chart(categoryStats, id: \.name) { item in
                     let isSelected = selectedCategoryName == item.name
@@ -260,7 +278,6 @@ struct InteractivePieChart: View {
                     .shadow(radius: isSelected ? 4 : 0)
                     .opacity(selectedCategoryName == nil || isSelected ? 1.0 : 0.5)
                 }
-                .frame(height: 260)
                 .chartLegend(.hidden)
                 .chartOverlay { proxy in
                     GeometryReader { geo in
@@ -322,12 +339,12 @@ struct InteractivePieChart: View {
                             .contentTransition(.numericText())
                     }
                 }
-                .frame(width: 140)
+                // Inside the ring: 260 points have room for 140, and a smaller
+                // ring loses nearly all of what it is smaller by.
+                .frame(width: max(60, 140 - max(0, 260 - min(space.size.width, space.size.height)) * 0.85))
                 .allowsHitTesting(false)
             }
+            .frame(width: space.size.width, height: space.size.height)
         }
-        .padding(24)
-        .background(RoundedRectangle(cornerRadius: 24).fill(cardBackground).shadow(color: .black.opacity(0.03), radius: 15))
-        .padding(.horizontal)
     }
 }
