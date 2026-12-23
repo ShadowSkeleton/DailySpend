@@ -796,11 +796,20 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(policy.waitForExistence(timeout: patience))
         app.buttons["BackButton"].firstMatch.tap()
         XCTAssertTrue(app.buttons["create-json-backup"].waitForExistence(timeout: patience))
+
+        // As everywhere else, the tab's own button leads back to the list.
+        app.buttons["about-dailyspend"].tap()
+        XCTAssertTrue(policy.waitForExistence(timeout: patience) || app.staticTexts["Private spending. Fair splitting."].exists)
+        app.buttons["Settings"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["create-json-backup"].waitForExistence(timeout: patience))
     }
 
     @MainActor
     func testTypingInSettingsOnTwoPages() throws {
-        try open(tab: "Settings")
+        // The daily report brings a row for its time.
+        try open(tab: "Settings", ["-dailyNotify", "YES"])
+        XCTAssertTrue(app.staticTexts["Notification Time"].waitForExistence(timeout: patience))
+        assertNothingOnTheFold("The time of the report")
         let middle = app.windows.firstMatch.frame.midX
         let threshold = app.textFields["alert-threshold"].firstMatch
         XCTAssertTrue(threshold.waitForExistence(timeout: patience))

@@ -50,6 +50,8 @@ struct SettingsPages<First: View, Second: View>: View {
         // A row leaves some room above its text.
         .contentMargins(.top, InsightsPages.top - 6, for: .scrollContent)
         .contentMargins(.bottom, InsightsPages.bottom, for: .scrollContent)
+        // The iCloud status is here, whatever is open beside it.
+        .onAppear(perform: onAppear)
     }
 
     private var stack: some View {
