@@ -105,227 +105,227 @@ struct SettingsView: View {
     /// The first page of two.
     @ViewBuilder
     private var budgetSections: some View {
-            // MARK: - iCloud Section
-            Section {
-                HStack(spacing: 16) {
-                    ZStack {
-                        Circle()
-                            .fill(
-                                LinearGradient(
-                                    colors: iCloudIconColor == .blue ? [.blue, .cyan] : [Color.gray.opacity(0.3), Color.gray.opacity(0.1)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
+        // MARK: - iCloud Section
+        Section {
+            HStack(spacing: 16) {
+                ZStack {
+                    Circle()
+                        .fill(
+                            LinearGradient(
+                                colors: iCloudIconColor == .blue ? [.blue, .cyan] : [Color.gray.opacity(0.3), Color.gray.opacity(0.1)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
                             )
-                            .frame(width: 48, height: 48)
+                        )
+                        .frame(width: 48, height: 48)
                         
-                        Image(systemName: "icloud.fill")
-                            .font(.title3)
-                            .foregroundStyle(.white)
-                            .shadow(radius: 2)
-                    }
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(L10n.isZh ? "iCloud 同步" : "iCloud Sync")
-                            .font(.headline)
-                            .foregroundStyle(.primary)
-                        
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(iCloudIconColor)
-                                .frame(width: 8, height: 8)
-                            Text(iCloudStatusText)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    
-                    Spacer()
-
-                    Button(action: checkiCloudStatus) {
-                        Image(systemName: "arrow.clockwise")
-                            .foregroundStyle(themeColor)
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityIdentifier("refresh-icloud-status")
-                    .accessibilityLabel(L10n.isZh ? "刷新 iCloud 状态" : "Refresh iCloud status")
-                    .accessibilityHint(L10n.isZh ? "检查此设备是否可访问私有 iCloud 数据库" : "Checks whether this device can access its private iCloud database.")
-
+                    Image(systemName: "icloud.fill")
+                        .font(.title3)
+                        .foregroundStyle(.white)
+                        .shadow(radius: 2)
                 }
-                .padding(.vertical, 6)
-            }
-            .listRowBackground(Color(uiColor: .secondarySystemGroupedBackground))
-            
-            // MARK: - Budget Section
-            Section(header: Text(L10n.budget)) {
-                Toggle(L10n.budgetEnable, isOn: $isBudgetEnabled)
-                    .tint(themeColor)
-                    .onChange(of: isBudgetEnabled) { _, enabled in
-                        if !enabled { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["dailyBudget"]) }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.isZh ? "iCloud 同步" : "iCloud Sync")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                        
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(iCloudIconColor)
+                            .frame(width: 8, height: 8)
+                        Text(iCloudStatusText)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
+                }
+                    
+                Spacer()
+
+                Button(action: checkiCloudStatus) {
+                    Image(systemName: "arrow.clockwise")
+                        .foregroundStyle(themeColor)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("refresh-icloud-status")
+                .accessibilityLabel(L10n.isZh ? "刷新 iCloud 状态" : "Refresh iCloud status")
+                .accessibilityHint(L10n.isZh ? "检查此设备是否可访问私有 iCloud 数据库" : "Checks whether this device can access its private iCloud database.")
+
+            }
+            .padding(.vertical, 6)
+        }
+        .listRowBackground(Color(uiColor: .secondarySystemGroupedBackground))
+            
+        // MARK: - Budget Section
+        Section(header: Text(L10n.budget)) {
+            Toggle(L10n.budgetEnable, isOn: $isBudgetEnabled)
+                .tint(themeColor)
+                .onChange(of: isBudgetEnabled) { _, enabled in
+                    if !enabled { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["dailyBudget"]) }
+                }
                 
-                if isBudgetEnabled {
+            if isBudgetEnabled {
+                HStack {
+                    Text(L10n.budgetAmount)
+                    Spacer()
+                    Text(L10n.currencySymbol).foregroundStyle(.secondary)
+                    NumberField("0", value: $budgetAmount)
+                        .keyboardType(.decimalPad)
+                        .accessibilityLabel(L10n.budgetAmount)
+                        .accessibilityIdentifier("budget-amount")
+                        .focused($isInputFocused)
+                        .multilineTextAlignment(.trailing)
+                        .foregroundStyle(themeColor)
+                        .bold()
+                }
+                    
+                if budgetAmount == 0 {
+                    Text(L10n.budgetRequired).font(.caption).foregroundStyle(.red)
+                }
+                    
+                HStack {
+                    Text(L10n.alertThreshold)
+                    Spacer()
+                    Text(L10n.currencySymbol).foregroundStyle(.secondary)
+                    NumberField("0", value: $alertThreshold)
+                        .keyboardType(.decimalPad)
+                        .accessibilityLabel(L10n.alertThreshold)
+                        .accessibilityIdentifier("alert-threshold")
+                        .focused($isInputFocused)
+                        .multilineTextAlignment(.trailing)
+                        .foregroundStyle(.orange)
+                }
+                    
+                Button {
+                    isInputFocused = false
+                    showCategoryBudgetSheet = true
+                } label: {
                     HStack {
-                        Text(L10n.budgetAmount)
+                        Text(L10n.isZh ? "分类预算 (可选)" : "Category Limits (Optional)")
+                            .foregroundStyle(Color.primary)
                         Spacer()
-                        Text(L10n.currencySymbol).foregroundStyle(.secondary)
-                        NumberField("0", value: $budgetAmount)
-                            .keyboardType(.decimalPad)
-                            .accessibilityLabel(L10n.budgetAmount)
-                            .accessibilityIdentifier("budget-amount")
-                            .focused($isInputFocused)
-                            .multilineTextAlignment(.trailing)
-                            .foregroundStyle(themeColor)
-                            .bold()
-                    }
-                    
-                    if budgetAmount == 0 {
-                        Text(L10n.budgetRequired).font(.caption).foregroundStyle(.red)
-                    }
-                    
-                    HStack {
-                        Text(L10n.alertThreshold)
-                        Spacer()
-                        Text(L10n.currencySymbol).foregroundStyle(.secondary)
-                        NumberField("0", value: $alertThreshold)
-                            .keyboardType(.decimalPad)
-                            .accessibilityLabel(L10n.alertThreshold)
-                            .accessibilityIdentifier("alert-threshold")
-                            .focused($isInputFocused)
-                            .multilineTextAlignment(.trailing)
-                            .foregroundStyle(.orange)
-                    }
-                    
-                    Button {
-                        isInputFocused = false
-                        showCategoryBudgetSheet = true
-                    } label: {
-                        HStack {
-                            Text(L10n.isZh ? "分类预算 (可选)" : "Category Limits (Optional)")
-                                .foregroundStyle(Color.primary)
-                            Spacer()
-                            if !categoryBudgets.isEmpty {
-                                Text(L10n.isZh ? "已设置 \(categoryBudgets.count) 项" : "\(categoryBudgets.count) set").foregroundStyle(.secondary).font(.caption)
-                            }
-                            Image(systemName: "chevron.right").font(.caption).fontWeight(.bold).foregroundStyle(Color(uiColor: .tertiaryLabel))
+                        if !categoryBudgets.isEmpty {
+                            Text(L10n.isZh ? "已设置 \(categoryBudgets.count) 项" : "\(categoryBudgets.count) set").foregroundStyle(.secondary).font(.caption)
                         }
-                        // The empty middle of the row, too.
-                        .contentShape(Rectangle())
+                        Image(systemName: "chevron.right").font(.caption).fontWeight(.bold).foregroundStyle(Color(uiColor: .tertiaryLabel))
                     }
-                    .buttonStyle(.plain)
-                    // Beside its page, the list shows what is open.
-                    .listRowBackground(showCategoryBudgetSheet && posture == .openFlat
-                        ? Color(uiColor: .secondarySystemGroupedBackground).overlay { themeColor.opacity(0.12) } : nil)
+                    // The empty middle of the row, too.
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                // Beside its page, the list shows what is open.
+                .listRowBackground(showCategoryBudgetSheet && posture == .openFlat
+                    ? Color(uiColor: .secondarySystemGroupedBackground).overlay { themeColor.opacity(0.12) } : nil)
                     
-                    Toggle(L10n.dailyNotification, isOn: $dailyNotify)
-                        .tint(themeColor)
-                        .onChange(of: dailyNotify) { _, isEnabled in
-                            if isEnabled { NotificationManager.shared.requestPermission() }
-                        }
-                    if dailyNotify {
-                        DatePicker(L10n.notificationTime, selection: $timeDate, displayedComponents: .hourAndMinute)
-                            .onChange(of: timeDate) { _, newValue in notifyTime = newValue.timeIntervalSince1970 }
+                Toggle(L10n.dailyNotification, isOn: $dailyNotify)
+                    .tint(themeColor)
+                    .onChange(of: dailyNotify) { _, isEnabled in
+                        if isEnabled { NotificationManager.shared.requestPermission() }
                     }
+                if dailyNotify {
+                    DatePicker(L10n.notificationTime, selection: $timeDate, displayedComponents: .hourAndMinute)
+                        .onChange(of: timeDate) { _, newValue in notifyTime = newValue.timeIntervalSince1970 }
                 }
             }
+        }
             
-            // MARK: - Privacy
-            Section(header: Text(L10n.isZh ? "隐私" : "Privacy")) {
-                Toggle(L10n.isZh ? "打开时要求设备认证" : "Require Device Authentication", isOn: appLockBinding)
-                    .tint(themeColor)
-                    .accessibilityHint(L10n.isZh
-                        ? "重新打开 DailySpend 时要求 Face ID、Touch ID 或设备密码。"
-                        : "Requires Face ID, Touch ID, or your device passcode when DailySpend reopens.")
+        // MARK: - Privacy
+        Section(header: Text(L10n.isZh ? "隐私" : "Privacy")) {
+            Toggle(L10n.isZh ? "打开时要求设备认证" : "Require Device Authentication", isOn: appLockBinding)
+                .tint(themeColor)
+                .accessibilityHint(L10n.isZh
+                    ? "重新打开 DailySpend 时要求 Face ID、Touch ID 或设备密码。"
+                    : "Requires Face ID, Touch ID, or your device passcode when DailySpend reopens.")
 
-                Text(L10n.isZh
-                    ? "开启后，DailySpend 在重新打开时会锁定，且小组件不再显示金额。iOS 可能需要一些时间更新已显示的小组件；如需立即隐藏，请移除小组件。"
-                    : "When enabled, DailySpend locks when reopened and widgets hide amounts. iOS may take time to refresh an existing widget; remove it if you need to hide it immediately.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            Text(L10n.isZh
+                ? "开启后，DailySpend 在重新打开时会锁定，且小组件不再显示金额。iOS 可能需要一些时间更新已显示的小组件；如需立即隐藏，请移除小组件。"
+                : "When enabled, DailySpend locks when reopened and widgets hide amounts. iOS may take time to refresh an existing widget; remove it if you need to hide it immediately.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 
     /// The second page of two.
     @ViewBuilder
     private var dataSections: some View {
-            // MARK: - Data Management
-            Section(header: Text(L10n.dataManagement)) {
-                Button(action: requestEncryptedBackup) {
-                    Label(L10n.isZh ? "创建加密备份" : "Create Encrypted Backup", systemImage: "lock.doc")
+        // MARK: - Data Management
+        Section(header: Text(L10n.dataManagement)) {
+            Button(action: requestEncryptedBackup) {
+                Label(L10n.isZh ? "创建加密备份" : "Create Encrypted Backup", systemImage: "lock.doc")
+                    .foregroundStyle(themeColor)
+            }
+            .disabled(isPreparingBackup)
+            .accessibilityIdentifier("create-json-backup")
+            .accessibilityHint(L10n.isZh ? "创建可保存到文件的完整 JSON 备份" : "Creates a complete JSON backup that you can save to Files.")
+                
+            Button(action: presentFileImporter) {
+                Label(L10n.restoreData, systemImage: "square.and.arrow.down")
+                    .foregroundStyle(.orange)
+            }
+            .disabled(isPreparingRestore)
+            .accessibilityIdentifier("restore-json-backup")
+            .accessibilityHint(L10n.isZh ? "选择先前保存的 JSON 备份" : "Select a previously saved JSON backup.")
+
+            Text(L10n.isZh
+                ? "新备份使用您的密码加密。密码不会被保存或恢复；替换恢复前会要求先保存一份当前数据。"
+                : "New backups are encrypted with your password. DailySpend never stores or recovers it; replacement restore first requires saving your current data.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+            
+        // MARK: - Receipt Scanning
+        Section {
+            HStack(spacing: 12) {
+                Image(systemName: "sparkles")
+                    .font(.title3)
+                    .foregroundStyle(receiptStatus.canReadItems ? themeColor : .secondary)
+                    .frame(width: 28)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.isZh ? "Apple 智能读取收据" : "Apple Intelligence Receipts")
+                    Text(receiptStatus.title)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("receipt-intelligence-status")
+        } header: {
+            Text(L10n.isZh ? "收据扫描" : "Receipt Scanning")
+        } footer: {
+            Text(L10n.isZh
+                 ? "收据在此设备上读取，图片不会被保存或发送到任何地方。没有 Apple 智能的设备仍可识别收据总额。"
+                 : "Receipts are read on this device. Images are never saved or sent anywhere. Devices without Apple Intelligence still read the total.")
+        }
+
+        // MARK: - About
+        Section {
+            Button { showWhatsNew = true } label: {
+                Label {
+                    Text(L10n.isZh ? "DailySpend 2.0 新功能" : "What’s New in DailySpend 2.0")
+                        .foregroundStyle(.primary)
+                } icon: {
+                    Image(systemName: "sparkles")
                         .foregroundStyle(themeColor)
                 }
-                .disabled(isPreparingBackup)
-                .accessibilityIdentifier("create-json-backup")
-                .accessibilityHint(L10n.isZh ? "创建可保存到文件的完整 JSON 备份" : "Creates a complete JSON backup that you can save to Files.")
-                
-                Button(action: presentFileImporter) {
-                    Label(L10n.restoreData, systemImage: "square.and.arrow.down")
-                        .foregroundStyle(.orange)
-                }
-                .disabled(isPreparingRestore)
-                .accessibilityIdentifier("restore-json-backup")
-                .accessibilityHint(L10n.isZh ? "选择先前保存的 JSON 备份" : "Select a previously saved JSON backup.")
-
-                Text(L10n.isZh
-                    ? "新备份使用您的密码加密。密码不会被保存或恢复；替换恢复前会要求先保存一份当前数据。"
-                    : "New backups are encrypted with your password. DailySpend never stores or recovers it; replacement restore first requires saving your current data.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
-            
-            // MARK: - Receipt Scanning
-            Section {
-                HStack(spacing: 12) {
-                    Image(systemName: "sparkles")
-                        .font(.title3)
-                        .foregroundStyle(receiptStatus.canReadItems ? themeColor : .secondary)
-                        .frame(width: 28)
+            .accessibilityIdentifier("whats-new-replay")
+
+            NavigationLink(value: SettingsLink.about) {
+                Label {
+                    Text(L10n.isZh ? "关于 DailySpend" : "About DailySpend")
+                        .foregroundStyle(.primary)
+                } icon: {
+                    Image("DailySpendLogo")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 26, height: 26)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                         .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L10n.isZh ? "Apple 智能读取收据" : "Apple Intelligence Receipts")
-                        Text(receiptStatus.title)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("receipt-intelligence-status")
-            } header: {
-                Text(L10n.isZh ? "收据扫描" : "Receipt Scanning")
-            } footer: {
-                Text(L10n.isZh
-                     ? "收据在此设备上读取，图片不会被保存或发送到任何地方。没有 Apple 智能的设备仍可识别收据总额。"
-                     : "Receipts are read on this device. Images are never saved or sent anywhere. Devices without Apple Intelligence still read the total.")
             }
-
-            // MARK: - About
-            Section {
-                Button { showWhatsNew = true } label: {
-                    Label {
-                        Text(L10n.isZh ? "DailySpend 2.0 新功能" : "What’s New in DailySpend 2.0")
-                            .foregroundStyle(.primary)
-                    } icon: {
-                        Image(systemName: "sparkles")
-                            .foregroundStyle(themeColor)
-                    }
-                }
-                .accessibilityIdentifier("whats-new-replay")
-
-                NavigationLink(value: SettingsLink.about) {
-                    Label {
-                        Text(L10n.isZh ? "关于 DailySpend" : "About DailySpend")
-                            .foregroundStyle(.primary)
-                    } icon: {
-                        Image("DailySpendLogo")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 26, height: 26)
-                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            .accessibilityHidden(true)
-                    }
-                }
-                .accessibilityIdentifier("about-dailyspend")
-            }
+            .accessibilityIdentifier("about-dailyspend")
+        }
     }
 
     var body: some View {
