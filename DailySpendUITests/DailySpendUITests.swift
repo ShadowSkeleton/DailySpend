@@ -3,15 +3,18 @@ import XCTest
 final class DailySpendUITests: XCTestCase {
     private var app: XCUIApplication!
 
-    private func navigationButton(named label: String) -> XCUIElement {
-        let compactTabButton = app.tabBars.buttons[label]
-        if compactTabButton.waitForExistence(timeout: 2) {
-            return compactTabButton
-        }
+    /// How long to wait for something that should appear. The wait ends as soon
+    /// as it does, so a long limit costs nothing; hosted CI simulators can take
+    /// seconds for each look at the screen. Waits for something that should
+    /// *not* appear always last to the end, so they have short limits.
+    private let patience: TimeInterval = 30
 
+    private func navigationButton(named label: String) -> XCUIElement {
         // iPad presents SwiftUI's adaptive tab bar across the top, where its
         // destinations are exposed as ordinary buttons instead of a tab bar.
-        return app.buttons[label].firstMatch
+        let button = app.buttons[label].firstMatch
+        let compactTabButton = app.tabBars.buttons[label]
+        return button.waitForExistence(timeout: patience) && compactTabButton.exists ? compactTabButton : button
     }
 
     override func setUpWithError() throws {
@@ -24,7 +27,7 @@ final class DailySpendUITests: XCTestCase {
 
     @MainActor
     func testNewUserSeesFastExpenseAndSplitActions() throws {
-        XCTAssertTrue(app.buttons["add-first-expense"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["add-first-expense"].waitForExistence(timeout: patience))
         XCTAssertTrue(app.buttons["start-split-bill"].exists)
     }
 
@@ -32,13 +35,13 @@ final class DailySpendUITests: XCTestCase {
     func testWidgetQuickAddOpensOnceFromAnotherTabAndColdLaunch() throws {
         navigationButton(named: "Settings").tap()
         XCUIDevice.shared.system.open(URL(string: "dailyspend://add")!)
-        XCTAssertTrue(app.navigationBars["New Expense"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["New Expense"].waitForExistence(timeout: patience))
         XCUIDevice.shared.system.open(URL(string: "dailyspend://add")!)
         app.buttons["Cancel"].tap()
-        XCTAssertTrue(app.navigationBars["DailySpend"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["DailySpend"].waitForExistence(timeout: patience))
         app.terminate()
         app.open(URL(string: "dailyspend://add")!)
-        XCTAssertTrue(app.navigationBars["New Expense"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["New Expense"].waitForExistence(timeout: patience))
         app.buttons["Cancel"].tap()
         XCTAssertFalse(app.navigationBars["New Expense"].exists)
     }
@@ -47,7 +50,7 @@ final class DailySpendUITests: XCTestCase {
     func testWidgetDashboardReturnsToHomeOnFirstOpen() throws {
         navigationButton(named: "Insights").tap()
         XCUIDevice.shared.system.open(URL(string: "dailyspend://home")!)
-        XCTAssertTrue(app.navigationBars["DailySpend"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["DailySpend"].waitForExistence(timeout: patience))
         XCTAssertFalse(app.navigationBars["New Expense"].exists)
     }
 
@@ -72,17 +75,17 @@ final class DailySpendUITests: XCTestCase {
     @MainActor
     func testSplitBillOffersQuickAndItemMethods() throws {
         let splitBillTab = navigationButton(named: "Split Bill")
-        XCTAssertTrue(splitBillTab.waitForExistence(timeout: 5))
+        XCTAssertTrue(splitBillTab.waitForExistence(timeout: patience))
         splitBillTab.tap()
 
         let splitModePicker = app.segmentedControls["split-mode-picker"]
-        XCTAssertTrue(splitModePicker.waitForExistence(timeout: 5))
+        XCTAssertTrue(splitModePicker.waitForExistence(timeout: patience))
         XCTAssertTrue(splitModePicker.buttons["Quick Split"].exists)
         XCTAssertTrue(splitModePicker.buttons["By Item"].exists)
 
         let currency = app.staticTexts["total-bill-currency"]
         let amount = app.textFields["total-bill-amount"]
-        XCTAssertTrue(currency.waitForExistence(timeout: 3))
+        XCTAssertTrue(currency.waitForExistence(timeout: patience))
         XCTAssertTrue(amount.exists)
         XCTAssertLessThanOrEqual(amount.frame.minX - currency.frame.maxX, 8)
 
@@ -101,11 +104,11 @@ final class DailySpendUITests: XCTestCase {
     @MainActor
     func testItemizedSplitKeepsEveryTipChoiceReachable() throws {
         let splitBillTab = navigationButton(named: "Split Bill")
-        XCTAssertTrue(splitBillTab.waitForExistence(timeout: 5))
+        XCTAssertTrue(splitBillTab.waitForExistence(timeout: patience))
         splitBillTab.tap()
 
         let splitModePicker = app.segmentedControls["split-mode-picker"]
-        XCTAssertTrue(splitModePicker.waitForExistence(timeout: 5))
+        XCTAssertTrue(splitModePicker.waitForExistence(timeout: patience))
         splitModePicker.buttons["By Item"].tap()
 
         let noTip = app.buttons["tip-none"]
@@ -120,7 +123,7 @@ final class DailySpendUITests: XCTestCase {
         // Custom holds both a percentage and a fixed amount.
         customTip.tap()
         let customType = app.segmentedControls["custom-tip-type"]
-        XCTAssertTrue(customType.waitForExistence(timeout: 3))
+        XCTAssertTrue(customType.waitForExistence(timeout: patience))
         XCTAssertTrue(customType.buttons["%"].exists)
         XCTAssertTrue(customType.buttons["$"].exists)
     }
@@ -130,18 +133,18 @@ final class DailySpendUITests: XCTestCase {
     @MainActor
     func testItemIsAddedWithoutTappingPlus() throws {
         let splitBillTab = navigationButton(named: "Split Bill")
-        XCTAssertTrue(splitBillTab.waitForExistence(timeout: 5))
+        XCTAssertTrue(splitBillTab.waitForExistence(timeout: patience))
         splitBillTab.tap()
         app.segmentedControls["split-mode-picker"].buttons["By Item"].tap()
 
         app.buttons["split-add-person"].tap()
         let nameField = app.alerts.textFields.firstMatch
-        XCTAssertTrue(nameField.waitForExistence(timeout: 3))
+        XCTAssertTrue(nameField.waitForExistence(timeout: patience))
         nameField.typeText("Alex")
         app.alerts.buttons["Save"].tap()
 
         let itemName = app.textFields["split-item-name"]
-        XCTAssertTrue(itemName.waitForExistence(timeout: 3))
+        XCTAssertTrue(itemName.waitForExistence(timeout: patience))
         itemName.tap()
         itemName.typeText("Pizza")
         let price = app.textFields["split-item-price"]
@@ -150,17 +153,17 @@ final class DailySpendUITests: XCTestCase {
         // Leave the row without tapping +.
         app.staticTexts["People"].firstMatch.tap()
 
-        XCTAssertTrue(app.staticTexts["Pizza"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Pizza"].waitForExistence(timeout: patience))
         XCTAssertTrue(app.staticTexts["$20.00 · Everyone · $10.00 each"].exists)
         XCTAssertEqual(itemName.value as? String ?? "", "Item name", "The add row is cleared for the next item")
 
         let selectAll = app.buttons["item-select-all"]
         XCTAssertEqual(selectAll.label, "Clear")
         selectAll.tap()
-        XCTAssertTrue(app.staticTexts["$20.00 · Choose who shares this"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["$20.00 · Choose who shares this"].waitForExistence(timeout: patience))
         XCTAssertEqual(selectAll.label, "Select All")
         app.buttons["share-chip-Alex"].tap()
-        XCTAssertTrue(app.staticTexts["$20.00 · Alex only"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["$20.00 · Alex only"].waitForExistence(timeout: patience))
         attachScreenshot(named: "Item added without plus")
     }
 
@@ -171,11 +174,11 @@ final class DailySpendUITests: XCTestCase {
         app.terminate()
         app.launchArguments += ["-ui-test-receipt"]
         app.launch()
-        XCTAssertTrue(app.buttons["Add expense"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Add expense"].waitForExistence(timeout: patience))
         navigationButton(named: "Settings").tap()
 
         app.open(URL(string: "dailyspend://scan")!)
-        XCTAssertTrue(app.descendants(matching: .any)["receipt-draft-banner"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["receipt-draft-banner"].waitForExistence(timeout: patience))
         XCTAssertEqual(app.textFields["expense-amount"].value as? String, "42.51")
         app.buttons["Cancel"].tap()
         XCTAssertFalse(app.staticTexts["-$42.51"].waitForExistence(timeout: 2), "Nothing is saved without Save")
@@ -186,12 +189,12 @@ final class DailySpendUITests: XCTestCase {
     @MainActor
     func testSplitKeyboardIsPutAwayFromTheNavigationBar() throws {
         let splitBillTab = navigationButton(named: "Split Bill")
-        XCTAssertTrue(splitBillTab.waitForExistence(timeout: 5))
+        XCTAssertTrue(splitBillTab.waitForExistence(timeout: patience))
         splitBillTab.tap()
         app.segmentedControls["split-mode-picker"].buttons["By Item"].tap()
 
         let itemName = app.textFields["split-item-name"]
-        XCTAssertTrue(itemName.waitForExistence(timeout: 3))
+        XCTAssertTrue(itemName.waitForExistence(timeout: patience))
         itemName.tap()
         itemName.typeText("Fries")
         let price = app.textFields["split-item-price"]
@@ -199,15 +202,15 @@ final class DailySpendUITests: XCTestCase {
         price.typeText("6")
 
         let hideKeyboard = app.navigationBars.buttons["keyboard-dismiss"]
-        XCTAssertTrue(hideKeyboard.waitForExistence(timeout: 3))
+        XCTAssertTrue(hideKeyboard.waitForExistence(timeout: patience))
         XCTAssertFalse(app.buttons["Start a new split"].exists, "The reset button steps aside while typing")
         XCTAssertFalse(app.buttons["split-next-item"].exists)
         attachScreenshot(named: "Split keyboard with navigation bar button")
 
         hideKeyboard.tap()
         XCTAssertFalse(app.keyboards.element.waitForExistence(timeout: 2))
-        XCTAssertTrue(app.staticTexts["Fries"].waitForExistence(timeout: 3), "Putting the keyboard away adds the typed item")
-        XCTAssertTrue(app.buttons["Start a new split"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Fries"].waitForExistence(timeout: patience), "Putting the keyboard away adds the typed item")
+        XCTAssertTrue(app.buttons["Start a new split"].waitForExistence(timeout: patience))
     }
 
     /// Plain words fill New Expense with this person's share; nothing saves
@@ -215,10 +218,10 @@ final class DailySpendUITests: XCTestCase {
     @MainActor
     func testQuickAddFillsNewExpenseFromWords() throws {
         let add = app.buttons["Add expense"]
-        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertTrue(add.waitForExistence(timeout: patience))
         add.tap()
         let words = app.textViews["quick-entry-field"].exists ? app.textViews["quick-entry-field"] : app.textFields["quick-entry-field"]
-        XCTAssertTrue(words.waitForExistence(timeout: 5))
+        XCTAssertTrue(words.waitForExistence(timeout: patience))
         words.tap()
         words.typeText("lunch with Alex 36, split 3")
         app.buttons["quick-entry-submit"].tap()
@@ -226,7 +229,7 @@ final class DailySpendUITests: XCTestCase {
         // The rules fill the amount at once; only the category waits for the model.
         let amount = app.textFields["expense-amount"]
         let filled = expectation(for: NSPredicate(format: "value == %@", "12.00"), evaluatedWith: amount)
-        wait(for: [filled], timeout: 2)
+        wait(for: [filled], timeout: patience)
         XCTAssertTrue(app.descendants(matching: .any)["quick-entry-summary"].exists)
         let note = app.descendants(matching: .any)["expense-note"]
         // A short title first, like a scanned receipt's store name, then the words.
@@ -240,7 +243,7 @@ final class DailySpendUITests: XCTestCase {
         attachScreenshot(named: "Quick add filled in")
 
         app.buttons["Cancel"].tap()
-        XCTAssertTrue(app.navigationBars["DailySpend"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["DailySpend"].waitForExistence(timeout: patience))
         XCTAssertFalse(app.staticTexts["-$12.00"].exists, "Nothing is saved without tapping Save")
     }
 
@@ -251,7 +254,7 @@ final class DailySpendUITests: XCTestCase {
         app.launchArguments += ["-quickAddUsed", "NO"]
         app.launch()
         app.buttons["Add expense"].tap()
-        XCTAssertTrue(app.staticTexts["Quick Add"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Quick Add"].waitForExistence(timeout: patience))
         XCTAssertTrue(app.staticTexts["Type or say what you spent in your own words, and the form below fills itself in."].exists)
         let example = app.buttons["quick-example-1"]
         XCTAssertTrue(example.exists)
@@ -261,7 +264,7 @@ final class DailySpendUITests: XCTestCase {
         example.tap()
         let filled = expectation(for: NSPredicate(format: "value == %@", "12.00"),
                                  evaluatedWith: app.textFields["expense-amount"])
-        wait(for: [filled], timeout: 2)
+        wait(for: [filled], timeout: patience)
     }
 
     @MainActor
@@ -271,13 +274,13 @@ final class DailySpendUITests: XCTestCase {
         app.launch()
 
         let scan = app.buttons["home-scan-receipt"]
-        XCTAssertTrue(scan.waitForExistence(timeout: 5))
+        XCTAssertTrue(scan.waitForExistence(timeout: patience))
         scan.tap()
         if app.buttons["Choose from Photos"].waitForExistence(timeout: 1) {
             app.buttons["Choose from Photos"].tap()
         }
 
-        XCTAssertTrue(app.descendants(matching: .any)["receipt-draft-banner"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["receipt-draft-banner"].waitForExistence(timeout: patience))
         XCTAssertEqual(app.textFields["expense-amount"].value as? String, "42.51")
         XCTAssertTrue(app.descendants(matching: .any)["receipt-draft-banner"].label.contains("scan the whole receipt again"),
                       "The banner tells people they can rescan")
@@ -288,8 +291,8 @@ final class DailySpendUITests: XCTestCase {
         add(attachment)
 
         app.buttons["Save"].tap()
-        XCTAssertTrue(app.navigationBars["DailySpend"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["-$42.51"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["DailySpend"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.staticTexts["-$42.51"].waitForExistence(timeout: patience))
     }
 
     /// Receipts paid in cash, read from their images with whichever reader this
@@ -306,7 +309,7 @@ final class DailySpendUITests: XCTestCase {
 
         for (name, amount) in receipts {
             let scan = app.buttons["home-scan-receipt"]
-            XCTAssertTrue(scan.waitForExistence(timeout: 5))
+            XCTAssertTrue(scan.waitForExistence(timeout: patience))
             scan.tap()
             if app.buttons["Choose from Photos"].waitForExistence(timeout: 1) {
                 app.buttons["Choose from Photos"].tap()
@@ -316,7 +319,7 @@ final class DailySpendUITests: XCTestCase {
 
             // The form is still sliding up when the amount first appears.
             let settled = expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: app.buttons["Save"])
-            wait(for: [settled], timeout: 5)
+            wait(for: [settled], timeout: patience)
             Thread.sleep(forTimeInterval: 1)
             let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             attachment.name = "Cash receipt \(name)"
@@ -324,7 +327,7 @@ final class DailySpendUITests: XCTestCase {
             add(attachment)
 
             app.buttons["Save"].tap()
-            XCTAssertTrue(app.staticTexts["-$\(amount)"].waitForExistence(timeout: 5), name)
+            XCTAssertTrue(app.staticTexts["-$\(amount)"].waitForExistence(timeout: patience), name)
         }
     }
 
@@ -335,27 +338,27 @@ final class DailySpendUITests: XCTestCase {
         app.launch()
 
         let splitBillTab = navigationButton(named: "Split Bill")
-        XCTAssertTrue(splitBillTab.waitForExistence(timeout: 5))
+        XCTAssertTrue(splitBillTab.waitForExistence(timeout: patience))
         splitBillTab.tap()
 
         // Quick Split takes the bill total.
         let quickScan = app.buttons["scan-receipt"].firstMatch
-        XCTAssertTrue(quickScan.waitForExistence(timeout: 5))
+        XCTAssertTrue(quickScan.waitForExistence(timeout: patience))
         quickScan.tap()
         XCTAssertEqual(app.textFields["total-bill-amount"].value as? String, "42.51")
 
         // By Item takes every line, tax included.
         app.segmentedControls["split-mode-picker"].buttons["By Item"].tap()
         let itemScan = app.buttons["scan-receipt"].firstMatch
-        XCTAssertTrue(itemScan.waitForExistence(timeout: 5))
+        XCTAssertTrue(itemScan.waitForExistence(timeout: patience))
         itemScan.tap()
-        XCTAssertTrue(app.staticTexts["Spicy Beef Noodles"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Spicy Beef Noodles"].waitForExistence(timeout: patience))
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Dumplings")).count, 2, "Two dumplings become two assignable lines")
 
         let noTip = app.buttons["tip-none"]
         for _ in 0..<5 where !noTip.isHittable { app.scrollViews.firstMatch.swipeUp() }
         noTip.tap()
-        XCTAssertTrue(app.staticTexts["$42.51"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["$42.51"].waitForExistence(timeout: patience))
 
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = "Scanned itemized split"
@@ -382,11 +385,11 @@ final class DailySpendUITests: XCTestCase {
             app.launchArguments += ["-ui-test-receipt-files", folder.appendingPathComponent("\(receipt.file).jpg").path]
             app.launch()
             let splitBillTab = navigationButton(named: "Split Bill")
-            XCTAssertTrue(splitBillTab.waitForExistence(timeout: 5))
+            XCTAssertTrue(splitBillTab.waitForExistence(timeout: patience))
             splitBillTab.tap()
             app.segmentedControls["split-mode-picker"].buttons["By Item"].tap()
             let scan = app.buttons["scan-receipt"].firstMatch
-            XCTAssertTrue(scan.waitForExistence(timeout: 5))
+            XCTAssertTrue(scan.waitForExistence(timeout: patience))
             scan.tap()
             if app.buttons["Choose from Photos"].waitForExistence(timeout: 1) { app.buttons["Choose from Photos"].tap() }
             guard app.descendants(matching: .any)["receipt-draft-banner"].waitForExistence(timeout: 60) else {
@@ -424,7 +427,7 @@ final class DailySpendUITests: XCTestCase {
         app.launch()
 
         let splitBillTab = navigationButton(named: "Split Bill")
-        XCTAssertTrue(splitBillTab.waitForExistence(timeout: 5))
+        XCTAssertTrue(splitBillTab.waitForExistence(timeout: patience))
         splitBillTab.tap()
         let total = app.textFields["total-bill-amount"]
         let banner = app.descendants(matching: .any)["receipt-draft-banner"]
@@ -445,7 +448,7 @@ final class DailySpendUITests: XCTestCase {
                 }
                 XCTFail("Expected a total of \(expected), got \(total.value as? String ?? "nothing")")
             }
-            XCTAssertTrue(banner.waitForExistence(timeout: 3))
+            XCTAssertTrue(banner.waitForExistence(timeout: patience))
             // The total alone is right, but the checks below need the model's
             // reading of tips and items.
             if app.staticTexts.matching(totalOnlyNote).firstMatch.exists {
@@ -464,7 +467,7 @@ final class DailySpendUITests: XCTestCase {
         // The receipt's tip guide becomes the choices: 18% and 20% with its amounts.
         XCTAssertFalse(app.buttons["10%"].exists)
         app.buttons["18%, $7.02"].tap()
-        XCTAssertTrue(app.staticTexts["$7.02"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["$7.02"].waitForExistence(timeout: patience))
         XCTAssertTrue(app.buttons["20%, $7.80"].exists)
         XCTAssertTrue(app.staticTexts["From the receipt’s tip guide"].exists)
         XCTAssertFalse(hint.exists)
@@ -478,7 +481,7 @@ final class DailySpendUITests: XCTestCase {
         XCTAssertTrue(app.buttons["15%, $6.62"].exists)
         XCTAssertTrue(app.buttons["20%, $8.82"].exists)
         eighteen.tap()
-        XCTAssertTrue(app.staticTexts["$7.94"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["$7.94"].waitForExistence(timeout: patience))
         XCTAssertTrue(app.staticTexts["$26.02"].exists, "($44.10 + $7.94) between 2")
         attachScreenshot(named: "C01a tip guide after tax")
 
@@ -500,7 +503,7 @@ final class DailySpendUITests: XCTestCase {
         // C04: recording my share carries the share, category, and store.
         app.buttons["Record My Share"].tap()
         let amount = app.textFields["expense-amount"]
-        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        XCTAssertTrue(amount.waitForExistence(timeout: patience))
         XCTAssertEqual(amount.value as? String, "39.01")
         XCTAssertTrue(app.staticTexts["Grocery"].exists || app.buttons["Grocery"].exists)
         let note = app.descendants(matching: .any)["expense-note"]
@@ -510,10 +513,10 @@ final class DailySpendUITests: XCTestCase {
 
         // C05: Clear Form empties the total, the banner, and the tip.
         let reset = app.buttons["Start a new split"]
-        XCTAssertTrue(reset.waitForExistence(timeout: 5))
+        XCTAssertTrue(reset.waitForExistence(timeout: patience))
         reset.tap()
         app.alerts.buttons["Clear Form"].tap()
-        XCTAssertTrue(banner.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(banner.waitForNonExistence(timeout: patience))
         XCTAssertEqual(total.value as? String ?? "", "0", "The empty field shows its placeholder")
     }
 
@@ -527,10 +530,10 @@ final class DailySpendUITests: XCTestCase {
     @MainActor
     func testSettingsExposesICloudAndPrivateBackupActions() throws {
         let settingsTab = navigationButton(named: "Settings")
-        XCTAssertTrue(settingsTab.waitForExistence(timeout: 5))
+        XCTAssertTrue(settingsTab.waitForExistence(timeout: patience))
         settingsTab.tap()
 
-        XCTAssertTrue(app.buttons["refresh-icloud-status"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["refresh-icloud-status"].waitForExistence(timeout: patience))
         XCTAssertTrue(app.buttons["create-json-backup"].exists)
 
         // Privacy settings are intentionally placed before backup controls.
@@ -538,7 +541,7 @@ final class DailySpendUITests: XCTestCase {
         // discoverable and reachable rather than assuming it fits above the
         // fold on every supported phone size.
         app.collectionViews.firstMatch.swipeUp()
-        XCTAssertTrue(app.buttons["restore-json-backup"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["restore-json-backup"].waitForExistence(timeout: patience))
 
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = "Settings Data Safety"
@@ -549,17 +552,17 @@ final class DailySpendUITests: XCTestCase {
     @MainActor
     func testAboutDailySpendOpensOnFirstTap() throws {
         let settingsTab = navigationButton(named: "Settings")
-        XCTAssertTrue(settingsTab.waitForExistence(timeout: 5))
+        XCTAssertTrue(settingsTab.waitForExistence(timeout: patience))
         settingsTab.tap()
 
         let about = app.buttons["about-dailyspend"]
         for _ in 0..<4 where !about.exists {
             app.collectionViews.firstMatch.swipeUp()
         }
-        XCTAssertTrue(about.waitForExistence(timeout: 3))
+        XCTAssertTrue(about.waitForExistence(timeout: patience))
 
         about.tap()
-        XCTAssertTrue(app.navigationBars["About DailySpend"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.navigationBars["About DailySpend"].waitForExistence(timeout: patience))
         XCTAssertTrue(app.staticTexts["DailySpend"].exists)
 
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -576,7 +579,7 @@ final class DailySpendUITests: XCTestCase {
         app.launchArguments = ["-ui-testing", "-seed-demo-data", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
-        XCTAssertTrue(app.staticTexts["Recent Transactions"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Recent Transactions"].waitForExistence(timeout: patience))
         XCTAssertTrue(app.buttons["Export expenses"].exists)
 
         let homeAttachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -585,12 +588,12 @@ final class DailySpendUITests: XCTestCase {
         add(homeAttachment)
 
         let insightsTab = navigationButton(named: "Insights")
-        XCTAssertTrue(insightsTab.waitForExistence(timeout: 5))
+        XCTAssertTrue(insightsTab.waitForExistence(timeout: patience))
         insightsTab.tap()
-        XCTAssertTrue(app.navigationBars["Insights"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Insights"].waitForExistence(timeout: patience))
 
         // A quick look at this month on top: a big more-or-less number and one short line.
-        XCTAssertTrue(app.descendants(matching: .any)["insights-glance"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["insights-glance"].waitForExistence(timeout: patience))
         XCTAssertFalse(app.descendants(matching: .any)["insights-first-month"].exists)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH ' So Far'")).firstMatch.exists)
         let headline = app.staticTexts["insights-headline"]
@@ -607,7 +610,7 @@ final class DailySpendUITests: XCTestCase {
         add(insightsAttachment)
 
         app.buttons["Details"].tap()
-        XCTAssertTrue(app.staticTexts["insights-summary-text"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["insights-summary-text"].waitForExistence(timeout: patience))
         sleep(1)
         attachScreenshot(named: "Sample Insights, details")
         app.buttons["Details"].tap()
@@ -616,7 +619,7 @@ final class DailySpendUITests: XCTestCase {
         let thisMonthTotal = app.descendants(matching: .any)["trend-period-total"].label
         app.buttons["Last Month"].tap()
         let lastMonthTotal = app.descendants(matching: .any)["trend-period-total"]
-        XCTAssertTrue(lastMonthTotal.waitForExistence(timeout: 5))
+        XCTAssertTrue(lastMonthTotal.waitForExistence(timeout: patience))
         XCTAssertNotEqual(lastMonthTotal.label, thisMonthTotal)
         XCTAssertTrue(headline.label.hasSuffix(" more") || headline.label.hasSuffix(" less"))
         sleep(1)
@@ -628,20 +631,20 @@ final class DailySpendUITests: XCTestCase {
     @MainActor
     func testInsightsWelcomesAFirstMonth() throws {
         let add = app.buttons["Add expense"]
-        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertTrue(add.waitForExistence(timeout: patience))
         add.tap()
         let words = app.textViews["quick-entry-field"].exists ? app.textViews["quick-entry-field"] : app.textFields["quick-entry-field"]
-        XCTAssertTrue(words.waitForExistence(timeout: 5))
+        XCTAssertTrue(words.waitForExistence(timeout: patience))
         words.tap()
         words.typeText("Lunch at KFC 25")
         app.buttons["quick-entry-submit"].tap()
         let amount = app.textFields["expense-amount"]
-        wait(for: [expectation(for: NSPredicate(format: "value == %@", "25.00"), evaluatedWith: amount)], timeout: 5)
+        wait(for: [expectation(for: NSPredicate(format: "value == %@", "25.00"), evaluatedWith: amount)], timeout: patience)
         app.buttons["Save"].tap()
-        XCTAssertTrue(app.staticTexts["-$25.00"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["-$25.00"].waitForExistence(timeout: patience))
 
         navigationButton(named: "Insights").tap()
-        XCTAssertTrue(app.descendants(matching: .any)["insights-glance"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["insights-glance"].waitForExistence(timeout: patience))
         XCTAssertTrue(app.descendants(matching: .any)["insights-first-month"].exists)
         XCTAssertEqual(app.staticTexts["insights-headline"].label, "$25", "A first month shows its total, not a change from zero")
         let quickLine = app.descendants(matching: .any)["insights-quick-line"].label
@@ -654,15 +657,15 @@ final class DailySpendUITests: XCTestCase {
     @MainActor
     func testNumericExpenseKeyboardHasAnAccessibleDismissAction() throws {
         let addExpense = app.buttons["Add expense"]
-        XCTAssertTrue(addExpense.waitForExistence(timeout: 5))
+        XCTAssertTrue(addExpense.waitForExistence(timeout: patience))
         addExpense.tap()
 
         let amountField = app.textFields["expense-amount"].firstMatch
-        XCTAssertTrue(amountField.waitForExistence(timeout: 5))
+        XCTAssertTrue(amountField.waitForExistence(timeout: patience))
         amountField.tap()
 
         let dismissKeyboard = app.buttons["keyboard-dismiss"]
-        XCTAssertTrue(dismissKeyboard.waitForExistence(timeout: 5))
+        XCTAssertTrue(dismissKeyboard.waitForExistence(timeout: patience))
 
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = "Keyboard Dismiss Control"
@@ -680,10 +683,10 @@ final class DailySpendUITests: XCTestCase {
     @MainActor
     func testCategoriesStayAboveTheKeyboardWhileTypingAnAmount() throws {
         let add = app.buttons["Add expense"]
-        XCTAssertTrue(add.waitForExistence(timeout: 30))
+        XCTAssertTrue(add.waitForExistence(timeout: patience))
         add.tap()
         let amount = app.textFields["expense-amount"].firstMatch
-        XCTAssertTrue(amount.waitForExistence(timeout: 30))
+        XCTAssertTrue(amount.waitForExistence(timeout: patience))
         amount.tap()
         amount.typeText("12")
         // A category in the grid's first row (the button's label includes its name).
@@ -694,7 +697,7 @@ final class DailySpendUITests: XCTestCase {
             grocery.exists && save.exists && grocery.frame.midY < save.frame.minY && grocery.isHittable
         }, evaluatedWith: nil)
         // Hosted CI simulators can take several seconds per UI snapshot.
-        wait(for: [visible], timeout: 30)
+        wait(for: [visible], timeout: patience)
         XCTAssertTrue(amount.isHittable, "The amount being typed stays in view")
         attachScreenshot(named: "Categories above the keyboard")
         grocery.tap()
@@ -704,10 +707,10 @@ final class DailySpendUITests: XCTestCase {
     @MainActor
     func testTheAmountOnScreenIsTheAmountSaved() throws {
         let add = app.buttons["Add expense"]
-        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertTrue(add.waitForExistence(timeout: patience))
         add.tap()
         let amount = app.textFields["expense-amount"].firstMatch
-        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        XCTAssertTrue(amount.waitForExistence(timeout: patience))
         amount.tap()
         amount.typeText("1234.5")
         XCTAssertEqual(amount.value as? String, "1234.5", "Nothing is redrawn while typing")
@@ -732,8 +735,8 @@ final class DailySpendUITests: XCTestCase {
         app.buttons["keyboard-dismiss"].tap()
         waitForAmount("12.35")
         app.buttons["Save"].tap()
-        XCTAssertTrue(app.navigationBars["DailySpend"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["-$12.35"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["DailySpend"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.staticTexts["-$12.35"].waitForExistence(timeout: patience))
     }
 
     /// Budgets, prices, taxes, and tips also keep what is typed. 2.0 could
@@ -775,7 +778,7 @@ final class DailySpendUITests: XCTestCase {
         for _ in 0..<4 where !budgetSwitch.isHittable { app.swipeUp() }
         let budget = app.textFields["budget-amount"]
         if !budget.exists { budgetSwitch.switches.firstMatch.tap() }
-        XCTAssertTrue(budget.waitForExistence(timeout: 3))
+        XCTAssertTrue(budget.waitForExistence(timeout: patience))
         budget.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
         budget.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8))
         XCTAssertEqual(budget.value as? String, "0", "Empty, showing its placeholder")
@@ -799,7 +802,7 @@ final class DailySpendUITests: XCTestCase {
         app.launch()
         app.buttons["Add expense"].tap()
         let amount = app.textFields["expense-amount"].firstMatch
-        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        XCTAssertTrue(amount.waitForExistence(timeout: patience))
         amount.tap()
         amount.typeText("57,5")
         app.buttons["keyboard-dismiss"].tap()
@@ -807,30 +810,30 @@ final class DailySpendUITests: XCTestCase {
         app.buttons["Save"].tap()
 
         let saved = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '-$57'")).firstMatch
-        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        XCTAssertTrue(saved.waitForExistence(timeout: patience))
         let label = saved.label
         saved.tap()
-        XCTAssertTrue(app.navigationBars["Edit Expense"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Edit Expense"].waitForExistence(timeout: patience))
         waitForAmount("57,50")
         tapEndOfAmount()
-        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: patience))
         app.buttons["keyboard-dismiss"].tap()
         waitForAmount("57,50")
         app.buttons["Save"].tap()
-        XCTAssertTrue(app.staticTexts[label].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[label].waitForExistence(timeout: patience))
     }
 
     @MainActor
     private func waitForValue(_ text: String, of field: XCUIElement, _ name: String, line: UInt = #line) {
         let shows = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: field)
-        XCTAssertEqual(XCTWaiter.wait(for: [shows], timeout: 5), .completed, "\(name) shows \(field.value ?? "nothing"), not \(text)", line: line)
+        XCTAssertEqual(XCTWaiter.wait(for: [shows], timeout: patience), .completed, "\(name) shows \(field.value ?? "nothing"), not \(text)", line: line)
     }
 
     @MainActor
     private func waitForAmount(_ text: String, line: UInt = #line) {
         let amount = app.textFields["expense-amount"].firstMatch
         let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: amount)
-        XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 5), .completed,
+        XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: patience), .completed,
                        "Expected \(text), shows \(amount.value as? String ?? "nothing")", line: line)
     }
 
@@ -849,8 +852,8 @@ final class DailySpendUITests: XCTestCase {
         app.launch()
         app.buttons["Add expense"].tap()
         let amount = app.textFields["expense-amount"].firstMatch
-        XCTAssertTrue(amount.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5), "The keypad is ready for an amount")
+        XCTAssertTrue(amount.waitForExistence(timeout: patience))
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: patience), "The keypad is ready for an amount")
         amount.typeText("5")
         sleep(1) // Typing scrolls the categories into view.
         let title = app.staticTexts["Amount"].firstMatch
@@ -865,24 +868,24 @@ final class DailySpendUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Save"].isEnabled)
 
         tapEndOfAmount()
-        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: patience))
         amount.typeText("7")
         app.buttons["Scan Receipt"].tap()
         if app.buttons["Choose from Photos"].waitForExistence(timeout: 1) {
             app.buttons["Choose from Photos"].tap()
         }
-        XCTAssertTrue(app.descendants(matching: .any)["receipt-draft-banner"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["receipt-draft-banner"].waitForExistence(timeout: patience))
         waitForAmount("42.51")
         app.buttons["Save"].tap()
-        XCTAssertTrue(app.navigationBars["DailySpend"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["-$42.51"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["DailySpend"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.staticTexts["-$42.51"].waitForExistence(timeout: patience))
     }
 
     @MainActor
     private func addLongNoteExpense() throws {
         app.buttons["Add expense"].tap()
         let amount = app.textFields["expense-amount"].firstMatch
-        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        XCTAssertTrue(amount.waitForExistence(timeout: patience))
         amount.tap()
         amount.typeText("57.50")
         let dismissKeyboard = app.buttons["keyboard-dismiss"]
@@ -893,14 +896,14 @@ final class DailySpendUITests: XCTestCase {
         note.tap()
         note.typeText("Split with 2 people · Total $115.00\nMy share $57.50\nDinner with friends and several shared dishes.")
         app.buttons["Save"].tap()
-        XCTAssertTrue(app.navigationBars["DailySpend"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["DailySpend"].waitForExistence(timeout: patience))
     }
 
     @MainActor
     func testTransactionCardOpensOnFirstTapAcrossItsEntireArea() throws {
         try addLongNoteExpense()
         let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "transaction-")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.waitForExistence(timeout: patience))
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "Expanded transaction note"
         screenshot.lifetime = .keepAlways
@@ -908,9 +911,9 @@ final class DailySpendUITests: XCTestCase {
         for point in [CGVector(dx: 0.92, dy: 0.85), CGVector(dx: 0.15, dy: 0.2),
                       CGVector(dx: 0.55, dy: 0.5), CGVector(dx: 0.92, dy: 0.85), CGVector(dx: 0.5, dy: 0.5)] {
             row.coordinate(withNormalizedOffset: point).tap()
-            XCTAssertTrue(app.navigationBars["Edit Expense"].waitForExistence(timeout: 3))
+            XCTAssertTrue(app.navigationBars["Edit Expense"].waitForExistence(timeout: patience))
             app.buttons["Cancel"].tap()
-            XCTAssertTrue(app.navigationBars["DailySpend"].waitForExistence(timeout: 3))
+            XCTAssertTrue(app.navigationBars["DailySpend"].waitForExistence(timeout: patience))
         }
         row.swipeLeft()
         let deletion = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -924,7 +927,7 @@ final class DailySpendUITests: XCTestCase {
         try addLongNoteExpense()
         let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "transaction-")).firstMatch
         row.tap()
-        XCTAssertTrue(app.navigationBars["Edit Expense"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.navigationBars["Edit Expense"].waitForExistence(timeout: patience))
         // XCUIApplication.open relaunches the app and destroys its in-memory
         // test store/draft. Deliver a real warm URL through the system instead.
         XCUIDevice.shared.system.open(URL(string: "dailyspend://add")!)
@@ -932,9 +935,9 @@ final class DailySpendUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Edit Expense"].exists)
         XCTAssertFalse(app.navigationBars["New Expense"].exists)
         app.buttons["Cancel"].tap()
-        XCTAssertTrue(app.navigationBars["New Expense"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["New Expense"].waitForExistence(timeout: patience))
         app.buttons["Cancel"].tap()
-        XCTAssertTrue(app.navigationBars["DailySpend"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["DailySpend"].waitForExistence(timeout: patience))
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "transaction-")).count, 1)
     }
 
@@ -948,7 +951,7 @@ final class DailySpendUITests: XCTestCase {
         for _ in 0..<8 where !about.isHittable { app.collectionViews.firstMatch.swipeUp() }
         XCTAssertTrue(about.isHittable)
         about.tap()
-        XCTAssertTrue(app.navigationBars["About DailySpend"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.navigationBars["About DailySpend"].waitForExistence(timeout: patience))
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "About accessibility text"
         screenshot.lifetime = .keepAlways
@@ -984,7 +987,7 @@ final class DailySpendUITests: XCTestCase {
             attachScreenshot(named: "\(name) \(page)")
             let next = app.buttons["whats-new-continue"]
             if page < pages {
-                XCTAssertTrue(next.waitForExistence(timeout: 3))
+                XCTAssertTrue(next.waitForExistence(timeout: patience))
                 next.tap()
                 Thread.sleep(forTimeInterval: 0.6)
             }
@@ -996,7 +999,7 @@ final class DailySpendUITests: XCTestCase {
     @MainActor
     func testWhatsNewWelcomesANewInstall() throws {
         launchTour()
-        XCTAssertTrue(app.staticTexts["Spending, made clear"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Spending, made clear"].waitForExistence(timeout: patience))
         XCTAssertFalse(app.buttons["whats-new-back-up"].exists)
 
         let titles = walkTour(named: "Welcome tour", pages: 6)
@@ -1008,7 +1011,7 @@ final class DailySpendUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["You can see this again in Settings."].exists)
         app.buttons["whats-new-continue"].tap()
 
-        XCTAssertTrue(app.buttons["add-first-expense"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["add-first-expense"].waitForExistence(timeout: patience))
         XCTAssertFalse(app.otherElements["whats-new"].exists)
     }
 
@@ -1016,7 +1019,7 @@ final class DailySpendUITests: XCTestCase {
     func testWhatsNewOffersABackupAfterAnUpdate() throws {
         launchTour(["-seed-demo-data"])
         let backUp = app.buttons["whats-new-back-up"]
-        XCTAssertTrue(backUp.waitForExistence(timeout: 5))
+        XCTAssertTrue(backUp.waitForExistence(timeout: patience))
         let title = app.staticTexts.matching(identifier: "whats-new-title").firstMatch
         XCTAssertTrue(title.label.hasPrefix("Your ") && title.label.hasSuffix(" expenses are all here"), title.label)
         Thread.sleep(forTimeInterval: 2.6)
@@ -1024,16 +1027,16 @@ final class DailySpendUITests: XCTestCase {
 
         // Back Up Now opens the same encrypted backup as Settings.
         backUp.tap()
-        XCTAssertTrue(app.navigationBars["Encrypt Backup"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Encrypt Backup"].waitForExistence(timeout: patience))
         attachScreenshot(named: "Update tour backup passphrase")
         app.buttons["Cancel"].tap()
-        XCTAssertTrue(backUp.waitForExistence(timeout: 5))
+        XCTAssertTrue(backUp.waitForExistence(timeout: patience))
 
         app.buttons["whats-new-not-now"].tap()
-        XCTAssertTrue(app.staticTexts["Scan a receipt"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Scan a receipt"].waitForExistence(timeout: patience))
         XCTAssertTrue(app.staticTexts["NEW IN 2.0"].exists)
         app.buttons["whats-new-skip"].tap()
-        XCTAssertTrue(app.staticTexts["Recent Transactions"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Recent Transactions"].waitForExistence(timeout: patience))
     }
 
     @MainActor
@@ -1041,11 +1044,11 @@ final class DailySpendUITests: XCTestCase {
         app.terminate()
         app.launchArguments += [WhatsNewArgument.show]
         app.open(URL(string: "dailyspend://add")!)
-        XCTAssertTrue(app.navigationBars["New Expense"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["New Expense"].waitForExistence(timeout: patience))
         XCTAssertFalse(app.otherElements["whats-new"].exists)
         app.buttons["Cancel"].tap()
         // Still this visit: the tour waits for the next ordinary launch.
-        XCTAssertTrue(app.navigationBars["DailySpend"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["DailySpend"].waitForExistence(timeout: patience))
         XCTAssertFalse(app.otherElements["whats-new"].waitForExistence(timeout: 2))
     }
 
@@ -1057,18 +1060,18 @@ final class DailySpendUITests: XCTestCase {
         let replay = app.buttons["whats-new-replay"]
         // It sits near the end of Settings, below the first screen.
         for _ in 0..<6 where !replay.isHittable { app.swipeUp() }
-        XCTAssertTrue(replay.waitForExistence(timeout: 5))
+        XCTAssertTrue(replay.waitForExistence(timeout: patience))
         replay.tap()
-        XCTAssertTrue(app.staticTexts["Scan a receipt"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Scan a receipt"].waitForExistence(timeout: patience))
         XCTAssertFalse(app.buttons["whats-new-back-up"].exists)
         app.buttons["whats-new-skip"].tap()
-        XCTAssertTrue(replay.waitForExistence(timeout: 5))
+        XCTAssertTrue(replay.waitForExistence(timeout: patience))
     }
 
     @MainActor
     func testWhatsNewInChinese() throws {
         launchTour(["-seed-demo-data"], language: "zh-Hans", locale: "zh_CN")
-        XCTAssertTrue(app.buttons["whats-new-back-up"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["whats-new-back-up"].waitForExistence(timeout: patience))
         Thread.sleep(forTimeInterval: 2.6)
         attachScreenshot(named: "Chinese tour 1")
         app.buttons["whats-new-not-now"].tap()
@@ -1079,7 +1082,7 @@ final class DailySpendUITests: XCTestCase {
     @MainActor
     func testWhatsNewAtTheLargestTextSize() throws {
         launchTour(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        XCTAssertTrue(app.buttons["whats-new-continue"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["whats-new-continue"].waitForExistence(timeout: patience))
         Thread.sleep(forTimeInterval: 2.6)
         attachScreenshot(named: "Tour largest text 1")
         app.buttons["whats-new-continue"].tap()
