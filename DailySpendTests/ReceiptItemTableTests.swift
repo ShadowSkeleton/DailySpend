@@ -1,0 +1,461 @@
+import CoreGraphics
+import ImageIO
+import UIKit
+import XCTest
+@testable import DailySpend
+
+/// Add-ons, quantities, and amounts that are found by where they are printed.
+final class ReceiptItemTableTests: XCTestCase {
+    private typealias Line = ReceiptAmountParser.Line
+
+    private func cents(_ minorUnits: Int64) -> Money { Money(minorUnits: minorUnits) }
+
+    /// Lines as Vision returns them for a receipt 40 characters wide. Each row
+    /// is a list of (column, text); a price ends at the right margin.
+    private func lines(_ rows: [[(Int, String)]], price: Int = 36) -> [Line] {
+        rows.enumerated().flatMap { index, row in
+            row.map { column, text in
+                let width = text.unicodeScalars.reduce(0) { $0 + ($1.value > 0x2E7F ? 2 : 1) }
+                let start = column < 0 ? price - width : column
+                return Line(text: text, boundingBox: CGRect(x: 0.1 + 0.02 * CGFloat(start), y: 0.95 - 0.04 * CGFloat(index),
+                                                            width: 0.02 * CGFloat(width), height: 0.02))
+            }
+        }
+    }
+
+    // MARK: - Add-ons
+
+    func testIndentedRowsBelongToTheDishAboveThem() {
+        let table = ReceiptItemTable(lines: lines([
+            [(10, "LUCKY BOWL NOODLES")],
+            [(0, "1 Beef Noodle Soup"), (-1, "15.50")],
+            [(4, "Extra Noodles"), (-1, "2.50")],
+            [(4, "No Cilantro")],
+            [(0, "2 Pork Dumplings"), (-1, "21.90")],
+            [(0, "Subtotal"), (-1, "39.90")],
+            [(4, "Thank you!")]
+        ]))
+        XCTAssertEqual(table.rows, ["LUCKY BOWL NOODLES", "1 Beef Noodle Soup | 15.50", "+ Extra Noodles | 2.50", "+ No Cilantro",
+                                    "2 Pork Dumplings | 21.90", "Subtotal | 39.90", "Thank you!"],
+                       "Only rows between the first dish and the subtotal are add-ons")
+        XCTAssertEqual(table.missingQuantities, [])
+    }
+
+    func testAddOnsAreFoundWithoutLeadingNumbersAndInChinese() {
+        XCTAssertEqual(ReceiptItemTable(lines: lines([
+            [(0, "Taro Milk Tea"), (-1, "6.50")],
+            [(2, "* Less Ice")],
+            [(2, "- Boba"), (-1, "0.75")],
+            [(0, "Total"), (-1, "7.25")]
+        ])).rows, ["Taro Milk Tea | 6.50", "+ * Less Ice", "- Boba | 0.75", "Total | 7.25"], "A printed dash stays as it is")
+        XCTAssertEqual(ReceiptItemTable(lines: lines([
+            [(0, "红烧牛肉面"), (18, "2"), (24, "28.00"), (-1, "56.00")],
+            [(2, "加卤蛋"), (18, "2"), (24, "3.00"), (-1, "6.00")],
+            [(0, "酸辣粉"), (18, "1"), (24, "18.00"), (-1, "18.00")],
+            [(0, "合计"), (-1, "80.00")]
+        ])).rows, ["红烧牛肉面 | 2 | 28.00 | 56.00", "+ 加卤蛋 | 2 | 3.00 | 6.00", "酸辣粉 | 1 | 18.00 | 18.00", "合计 | 80.00"])
+    }
+
+    func testRowsThatExplainAPriceAreNotAddOns() {
+        let rows = ReceiptItemTable(lines: lines([
+            [(0, "WHOLE MILK"), (-1, "4.29")],
+            [(0, "GREEK YOGURT")],
+            [(2, "3 @ 1.89"), (-1, "5.67")],
+            [(0, "BANANAS")],
+            [(2, "1.90 lb @ 0.59/lb"), (-1, "1.12")],
+            [(0, "Total"), (-1, "11.08")]
+        ])).rows
+        XCTAssertFalse(rows.contains { $0.hasPrefix("+") }, "\(rows)")
+    }
+
+    func testANameThatWrapsKeepsItsPrice() {
+        let rows = ReceiptItemTable(lines: lines([
+            [(0, "Caesar Salad"), (-1, "12.00")],
+            [(0, "Slow Roasted Half")],
+            [(2, "Chicken with Herbs"), (-1, "24.00")],
+            [(0, "Total"), (-1, "36.00")]
+        ])).rows
+        XCTAssertEqual(rows[2], "Chicken with Herbs | 24.00", "The first priced row under a dish without a price is its price")
+    }
+
+    // MARK: - Quantities
+
+    func testALostQuantityComesFromTheUnitPrice() {
+        XCTAssertEqual(ReceiptItemTable(lines: lines([
+            [(0, "豌杂面"), (18, "3"), (24, "18.00"), (-1, "54.00")],
+            [(0, "抄手"), (18, "1"), (24, "20.00"), (-1, "20.00")],
+            [(0, "冰粉"), (24, "8.00"), (-1, "24.00")],
+            [(0, "合计"), (-1, "98.00")]
+        ])).rows[2], "冰粉 | 3 | 8.00 | 24.00")
+    }
+
+    func testALetterInTheQuantityColumnIsANumber() {
+        XCTAssertEqual(ReceiptItemTable(lines: lines([
+            [(0, "Beef Noodle"), (20, "2"), (-1, "40.00")],
+            [(0, "Wonton Soup"), (20, "1"), (-1, "8.95")],
+            [(0, "Egg Tart"), (20, "З"), (-1, "9.75")],
+            [(0, "Rice"), (19, "5kg"), (-1, "9.00")],
+            [(0, "Total"), (-1, "67.70")]
+        ])).rows.dropFirst(2), ["Egg Tart | 3 | 9.75", "Rice | 5kg | 9.00", "Total | 67.70"])
+        XCTAssertEqual(ReceiptItemTable(lines: lines([
+            [(0, "2 Ramen"), (-1, "30.00")], [(0, "l Gyoza"), (-1, "8.50")], [(0, "3 Karaage"), (-1, "28.50")], [(0, "Total"), (-1, "67.00")]
+        ])).rows[1], "1 Gyoza | 8.50")
+    }
+
+    func testAPricedRowLevelWithTheNamesIsLeftForThePhoto() throws {
+        var table = ReceiptItemTable(lines: lines([
+            [(0, "2"), (4, "Tonkotsu Ramen"), (-1, "31.00")],
+            [(6, "Extra Chashu"), (-1, "6.00")],
+            [(4, "Karaage"), (-1, "28.50")],
+            [(0, "Total"), (-1, "65.50")]
+        ]))
+        XCTAssertEqual(table.rows[2], "Karaage | 28.50", "It could be a dish whose number was lost, or an add-on")
+        let missing = try XCTUnwrap(table.missingQuantities.first { $0.mayBeAddOn })
+        XCTAssertEqual(missing.row, 2)
+        XCTAssertLessThan(missing.area.maxX, 0.18, "Left of the name")
+        var addOn = table
+        table.setQuantity(3, for: missing)
+        XCTAssertEqual(table.rows[2], "3 | Karaage | 28.50")
+        addOn.setAddOn(missing)
+        XCTAssertEqual(addOn.rows[2], "+ Karaage | 28.50")
+    }
+
+    func testPrintedQuantitiesNeedNoGuessing() {
+        func quantity(_ name: String, _ row: String) -> Int? { ReceiptDraft.printedQuantity(of: name, in: row) }
+        XCTAssertEqual(quantity("Beef Noodle", "2x Beef Noodle | $40.00"), 2)
+        XCTAssertEqual(quantity("Karaage", "3 | Karaage | 28.50"), 3)
+        XCTAssertEqual(quantity("Oat Milk Latte", "Oat Milk Latte × 2 | $12.50"), 2)
+        XCTAssertEqual(quantity("鱼香肉丝", "鱼香肉丝 | ×1 | 36.00"), 1)
+        XCTAssertEqual(quantity("AVOCADO", "AVOCADO | 2 @ 1.29 | 2.58"), 2)
+        XCTAssertEqual(quantity("冰粉", "冰粉 | 8.00 | 24.00"), 3)
+        XCTAssertEqual(quantity("Drip Coffee", "Drip Coffee | 3 | 9.75"), 3)
+        // Numbers that say something else.
+        XCTAssertNil(quantity("7 Up", "7 Up | 2.50"))
+        XCTAssertNil(quantity("BANANAS", "BANANAS | 4011 | 1.29"))
+        XCTAssertNil(quantity("Chicken Bao Buns (2)", "Chicken Bao Buns (2) | 7.50"))
+        XCTAssertNil(quantity("Ribeye", "12 oz Ribeye | 38.00"))
+        XCTAssertNil(quantity("香蕉", "香蕉 | 2kg | 5.00 | 10.00"))
+        XCTAssertNil(quantity("Gyoza", "Gyoza | 8.50"))
+    }
+
+    // MARK: - After the model answers
+
+    private func reading(_ items: [(String, Int, Int64)], subtotal: Int64? = nil, total: Int64) -> ReceiptDraft {
+        ReceiptDraft(items: items.map { .init(name: $0.0, quantity: $0.1, price: cents($0.2)) },
+                     subtotal: subtotal.map(cents), total: cents(total), source: .appleIntelligence)
+    }
+
+    private func summary(_ draft: ReceiptDraft) -> [String] { draft.items.map { "\($0.quantity) \($0.name) \($0.price.minorUnits)" } }
+
+    func testAddOnsListedAsDishesJoinTheirDish() {
+        let rows = ["1 Beef Noodle Soup | 15.50", "+ Extra Noodles | 2.50", "+ No Cilantro", "2 Pork Dumplings | 21.90",
+                    "Subtotal | 39.90", "Tax | 3.54", "Total | 43.44"]
+        let draft = reading([("Beef Noodle Soup", 1, 1550), ("Extra Noodles", 1, 250), ("No Cilantro", 1, 2190), ("Pork Dumplings", 2, 2190)],
+                            subtotal: 3990, total: 4344).grounded(in: rows)
+        XCTAssertEqual(summary(draft), ["1 Beef Noodle Soup 1800", "2 Pork Dumplings 2190"])
+    }
+
+    func testAddOnsAlreadyInThePriceAreNotAddedAgain() {
+        let rows = ["1 Turkey Club | 16.50", "+ Add Avocado (+1.50)", "2 Lemonade | 9.00", "Total | 25.50"]
+        let draft = reading([("Turkey Club", 1, 1650), ("Lemonade", 2, 900)], total: 2550).grounded(in: rows)
+        XCTAssertEqual(summary(draft), ["1 Turkey Club 1650", "2 Lemonade 900"], "Without a subtotal, the total decides")
+    }
+
+    func testAQuantityThatIsNotPrintedIsNotBelieved() {
+        let rows = ["麻婆豆腐 | 1 | 22.00", "西红柿鸡蛋汤 | 60.00", "EGGS LARGE 12CT | 3.89", "Pho Tai", "2 @ 15.95 | 31.90", "合计 | 117.79"]
+        let draft = reading([("麻婆豆腐", 1, 2200), ("西红柿鸡蛋汤", 60, 6000), ("EGGS LARGE 12CT", 3, 389), ("Pho Tai", 2, 3190)], total: 11779)
+            .grounded(in: rows)
+        XCTAssertEqual(draft.items.map(\.quantity), [1, 1, 1, 2])
+    }
+
+    func testARowThatOnlyCountsTheDishAboveIsNotADish() {
+        let rows = ["Butter 250g | 2,29", "Kaffee 500g | 12,98", "2 Stk x 6,49", "Gouda | 3,99", "SUMME | 19,26"]
+        let draft = reading([("Butter 250g", 1, 229), ("Kaffee 500g", 1, 1298), ("2 Stk", 2, 649), ("Gouda", 1, 399)], total: 1926)
+            .grounded(in: rows)
+        XCTAssertEqual(summary(draft), ["1 Butter 250g 229", "2 Kaffee 500g 1298", "1 Gouda 399"])
+        XCTAssertNil(ReceiptDraft.quantityRow("2 Stk x 6,49", explaining: "Gouda | 3,99"), "Only when it is exactly the amount above")
+    }
+
+    // MARK: - Tilted photos
+
+    func testPricesOnATiltedPhotoGoBackToTheirNames() {
+        // Short names have no measurable baseline, so only the leaning price
+        // column shows the tilt.
+        let size = CGSize(width: 1000, height: 1400), tilt: CGFloat = 0.032
+        let flat = lines([[(0, "雲吞麵"), (-1, "48.00")], [(0, "星洲炒米"), (-1, "58.00")], [(0, "西多士"), (-1, "32.00")],
+                          [(0, "乾炒牛河"), (-1, "62.00")], [(0, "總計"), (-1, "200.00")]])
+        let tilted = ReceiptSkew.straighten(flat, angle: -tilt, imageSize: size)
+        XCTAssertGreaterThan(ReceiptTextLayout.rows(from: tilted).count, 5, "Prices drift onto their own rows")
+        let angle = ReceiptSkew.angle(aligning: tilted, from: 0, imageSize: size)
+        XCTAssertEqual(angle, tilt, accuracy: 0.006)
+        XCTAssertEqual(ReceiptTextLayout.rows(from: ReceiptSkew.straighten(tilted, angle: angle, imageSize: size)),
+                       ["雲吞麵 | 48.00", "星洲炒米 | 58.00", "西多士 | 32.00", "乾炒牛河 | 62.00", "總計 | 200.00"])
+        XCTAssertEqual(ReceiptSkew.angle(aligning: flat, from: 0, imageSize: size), 0, "A straight photo isn't touched")
+    }
+
+    /// Barcodes are printed alone on their rows. They aren't prices, and an
+    /// angle that puts one beside each price moves every price to the wrong
+    /// name, the total included.
+    func testBarcodesDoNotTiltAPhoto() {
+        let size = CGSize(width: 755, height: 1033)
+        let rows = lines([[(0, "008814494417")], [(2, "PAINT ROLLER KIT"), (-1, "14.49 T")], [(0, "00886994417")], [(2, "LED BULB 60W"), (-1, "6.99 T")],
+                          [(0, "008818994417")], [(2, "CLAW HAMMER"), (-1, "18.99 T")], [(1, "SUBTOTAL"), (-1, "40.47")], [(1, "SALES TAX 7.0%"), (-1, "2.83")],
+                          [(1, "TOTAL"), (-1, "$43.30")], [(1, "CASH"), (-1, "50.00")], [(1, "CHANGE DUE"), (-1, "6.70")]])
+        let angle = ReceiptSkew.angle(aligning: rows, from: 0, imageSize: size)
+        XCTAssertTrue(ReceiptTextLayout.rows(from: ReceiptSkew.straighten(rows, angle: angle, imageSize: size)).contains("TOTAL | $43.30"), "Turned by \(angle)")
+    }
+
+    // MARK: - Prices without cents
+
+    func testWholePricesGetTheirCents() {
+        func rows(_ page: [[(Int, String)]]) -> [String] { ReceiptTextLayout.rows(from: ReceiptTextLayout.addingCents(to: lines(page))) }
+        XCTAssertEqual(rows([[(0, "取餐号 118")], [(0, "桂花乌龙"), (18, "x2"), (-1, "¥32")], [(2, "加椰果"), (-1, "·4")], [(0, "满减"), (-1, "-¥8")],
+                             [(0, "配送费"), (-1, "¥4.5")], [(0, "合计"), (-1, "¥32.5")]]),
+                       ["取餐号 118", "桂花乌龙 | x2 | ¥32.00", "加椰果 | ¥4.00", "满减 | -¥8.00", "配送费 | ¥4.50", "合计 | ¥32.50"])
+        // "208元" is often recognized as "2087"; the dishes add up to 208.
+        XCTAssertEqual(rows([[(0, "拿铁"), (18, "x1"), (-1, "28")], [(0, "美式"), (18, "x5"), (-1, "110")], [(0, "蛋糕"), (18, "x2"), (-1, "70")], [(0, "合计"), (-1, "2087")]]).last,
+                       "合计 | 208.00")
+        // A page with any cents, or whose last column isn't prices, stays.
+        let withCents = [[(0, "Ramen"), (-1, "15.50")], [(0, "Table"), (-1, "7")], [(0, "Guests"), (-1, "4")], [(0, "Total"), (-1, "15.50")]]
+        XCTAssertEqual(rows(withCents), ["Ramen | 15.50", "Table | 7", "Guests | 4", "Total | 15.50"])
+        XCTAssertEqual(rows([[(0, "Adults"), (-1, "2")], [(0, "Children"), (-1, "3")], [(0, "Tables"), (-1, "1")], [(0, "Total"), (-1, "9")]]).last, "Total | 9")
+    }
+
+    // MARK: - Names above their prices
+
+    func testANameAboveItsPriceRowBecomesOneRow() {
+        XCTAssertEqual(ReceiptItemTable(lines: lines([
+            [(0, "数量"), (12, "单价"), (24, "金额")],
+            [(0, "维生素C片")], [(0, "1"), (12, "15.80"), (24, "15.80")],
+            [(0, "创可贴")], [(12, "6.90"), (24, "20.70")],
+            [(0, "总金额"), (24, "36.50")]
+        ])).rows, ["数量 | 单价 | 金额", "维生素C片 | 1 | 15.80 | 15.80", "创可贴 | 3 | 6.90 | 20.70", "总金额 | 36.50"], "20.70 is 3 times 6.90")
+        XCTAssertEqual(ReceiptItemTable(lines: lines([
+            [(0, "洗衣液")], [(2, "2 × 39.90"), (-1, "79.80")], [(0, "实付"), (-1, "79.80")]
+        ])).rows, ["洗衣液 | 2 × 39.90 | 79.80", "实付 | 79.80"])
+        // A dish that begins with a number isn't a price row.
+        XCTAssertEqual(ReceiptItemTable(lines: lines([
+            [(0, "19-May-26")], [(0, "1x Sparkling Water"), (-1, "$4.50")], [(2, "no ice")], [(0, "2x Bread Pudding"), (-1, "$17.00")], [(0, "Total"), (-1, "$21.50")]
+        ])).rows, ["19-May-26", "1x Sparkling Water | $4.50", "+ no ice", "2x Bread Pudding | $17.00", "Total | $21.50"])
+        XCTAssertTrue(ReceiptItemTable.describesPrice("2 Stk x 6,49") && ReceiptItemTable.describesPrice("($20.00 ea.)"))
+        XCTAssertFalse(ReceiptItemTable.describesPrice("2 Lobster Roll | 57.00") || ReceiptItemTable.describesPrice("AVOCADO | 2 @ 1.29 | 2.58"))
+    }
+
+    // MARK: - Lost prices
+
+    func testLostPricesAreLookedForWhereTheOthersArePrinted() {
+        func missing(_ page: [[(Int, String)]]) -> [CGFloat] { ReceiptItemTable.missingPrices(in: lines(page)).map { ((0.95 - $0.name.minY) / 0.04).rounded() } }
+        XCTAssertEqual(missing([
+            [(0, "Table 7")], [(0, "1 Sparkling Water"), (-1, "4.50")], [(0, "1 Chicken Wings"), (-1, "14.2šî")], [(0, "2 Lobster Roll"), (-1, "57.00")],
+            [(0, "1 Bread Pudding")], [(0, "Total"), (-1, "84.25")]
+        ]), [0, 2, 4], "Row 0 is blank there; only the photo can tell")
+        XCTAssertEqual(missing([
+            [(0, "Gouda"), (-1, "7,98")], [(0, "2 Stk x 3,99")], [(0, "Butter"), (-1, "2,29")], [(0, "Milch"), (-1, "1,19")], [(0, "SUMME"), (-1, "11,46")]
+        ]), [], "The row above has the amount of 2 Stk")
+        // Whole prices are lost more often, sometimes all but the total. An
+        // amount with three decimals isn't a price.
+        XCTAssertEqual(missing([
+            [(0, "桂花乌龙"), (18, "x2"), (-1, "てと夫")], [(2, "加椰果")], [(0, "芋泥鲜奶"), (18, "x1"), (-1, "T乙夫")], [(0, "合计"), (-1, "¥57.00")], [(0, "实付"), (-1, "¥57.00")]
+        ]), [0, 1, 2])
+        XCTAssertEqual(missing([
+            [(0, "Gallons"), (-1, "5.782")], [(0, "Fuel Sale"), (-1, "$20.00")], [(0, "TOTAL SALE"), (-1, "$20.00")]
+        ]), [])
+    }
+
+    // MARK: - What the receipt proves
+
+    func testTheAmountAfterAPrintedDiscountIsDue() {
+        let rows = ["娃娃菜 | 1 | 14.00", "鸭血 | 3 | 96.00", "茶位费 | 4 | 16.00", "消费合计 | ¥126.00", "会员折扣 | -¥13.20", "应付金额 | ¥112.80"]
+        var draft = reading([("娃娃菜", 1, 1400), ("鸭血", 3, 9600)], total: 12600)
+        draft.tax = cents(1600)
+        draft.tip = cents(1600)
+        let checked = draft.grounded(in: rows).reconciled()
+        XCTAssertEqual(checked.total, cents(11280), "126.00 less 13.20 is the 112.80 printed as due")
+        XCTAssertEqual(checked.discount, cents(1320))
+        XCTAssertEqual(checked.tax, cents(1600), "A charge for tea is a fee")
+        XCTAssertNil(checked.tip, "16.00 is printed once, so it can't be the tip too")
+        // Savings that are already in the total prove nothing.
+        XCTAssertNil(ReceiptCash(rows: ["TOTAL | 50.00", "You saved: discount | 5.00", "Balance due | 50.00"]).due(afterDiscountFrom: cents(5000)))
+    }
+
+    func testGallonsAreNotThousands() {
+        let rows = ["Regular Unleaded", "Gallons | 13.388", "Price/Gal | $3.459", "Fuel Sale | $46.31", "TOTAL SALE | $46.31"]
+        let draft = reading([("Regular Unleaded", 13, 1_338_800)], total: 4631).grounded(in: rows).reconciled()
+        XCTAssertEqual(summary(draft), ["1 Regular Unleaded 4631"])
+    }
+
+    func testASubtotalThatIsNotPrintedDoesNotShrinkASplit() {
+        let rows = ["维生素C片 | 1 | 15.80 | 15.80", "碘伏消毒液 | 2 | 8.50 | 17.00", "总金额 | 32.80"]
+        let draft = reading([("维生素C片", 1, 1580), ("碘伏消毒液", 2, 1700)], subtotal: 2430, total: 3280).grounded(in: rows).reconciled()
+        XCTAssertNil(draft.subtotal)
+        XCTAssertEqual(draft.itemsForSplit().map(\.price.minorUnits), [1580, 850, 850], "Two of a dish become two entries at the printed price")
+    }
+
+    func testQuantitiesInBracketsNeedAOne() {
+        XCTAssertEqual(ReceiptDraft.quantitiesInBrackets(["Granola Bowl (1) | 11.50", "+ Honey | 1.00", "Cold Brew (2) | 11.00", "Subtotal | 23.50"]), [0: 1, 2: 2])
+        XCTAssertEqual(ReceiptDraft.quantitiesInBrackets(["Pork Dumplings (6) | 10.95", "Spicy Wontons (6) | 9.50", "Total | 20.45"]), [:], "Portions")
+        XCTAssertEqual(ReceiptDraft.quantitiesInBrackets(["Granola Bowl (1) | 11.50", "Dumplings | 9.00", "Total | 20.50"]), [:])
+    }
+
+    /// A price the model garbles costs neither the dish nor its quantity.
+    func testADishWithoutAReadablePriceKeepsItsRow() {
+        let rows = ["矿泉水 550ml | 2.00 × 3 | 6.00", "抽纸3包 | 2 x 15.90 | 31.80", "应收金额 | 37.80"]
+        let draft = reading([("矿泉水 550ml", 3, 0), ("抽纸 3包", 1, 3180), ("件数：4", 1, 0)], total: 3780).grounded(in: rows).reconciled()
+        XCTAssertEqual(draft.items.map(\.quantity), [3, 2])
+        XCTAssertEqual(draft.items.map(\.price.minorUnits), [600, 3180])
+    }
+
+    /// Packing and delivery fees and money off are printed between the dishes
+    /// and the total. They count when they lead to it exactly.
+    func testFeesAndMoneyOffExplainTheTotal() {
+        let rows = ["宫保鸡丁饭 | x2 | 56.00", "酸辣土豆丝 | x1 | 18.00", "打包费 | 4.00", "配送费 | 5.00", "满减优惠 | -12.00", "实付 | 71.00"]
+        let dishes: [(String, Int, Int64)] = [("宫保鸡丁饭", 2, 5600), ("酸辣土豆丝", 1, 1800)]
+        let draft = reading(dishes, subtotal: 6900, total: 7100).grounded(in: rows).reconciled()
+        XCTAssertTrue(draft.isVerified)
+        XCTAssertEqual(draft.taxForSplit, cents(900))
+        XCTAssertEqual(draft.discountSpreadAcrossItems, cents(1200))
+        XCTAssertEqual(draft.itemsForSplit().reduce(.zero) { $0 + $1.price } + cents(900), cents(7100), "The shares add up to what was paid")
+        // One cent off proves nothing, and neither does a row that may be a dish.
+        for (row, replacement) in [(3, "配送费 | 5.01"), (3, "米饭 | 5.00")] {
+            var other = rows
+            other[row] = replacement
+            XCTAssertNil(reading(dishes, total: 7100).grounded(in: other).tax)
+        }
+    }
+
+    /// 消费合计 contains 费, the character for a fee, but is a total. And the
+    /// model may copy the total into the subtotal.
+    func testATotalIsNotAFee() {
+        let rows = ["王老吉 | 2份 | ¥16.00", "娃娃菜 | 3份 | ¥42.00", "茶位费 | 4位 | ¥16.00", "消费合计 | ¥74.00", "会员折扣 | -¥12.24", "应付金额 | ¥61.76"]
+        let draft = reading([("王老吉", 2, 1600), ("娃娃菜", 3, 4200)], subtotal: 6176, total: 6176).grounded(in: rows).reconciled()
+        XCTAssertEqual(draft.tax, cents(1600))
+        XCTAssertEqual(draft.discount, cents(1224))
+        XCTAssertTrue(draft.isVerified)
+    }
+
+    func testAnAmountThatIsAlsoTheTotalIsNotADiscount() {
+        var draft = reading([("Regular Unleaded", 1, 5009)], total: 5009)
+        draft.discount = cents(5009)
+        XCTAssertNil(draft.grounded(in: ["Regular Unleaded", "Gallons | 14.480", "Fuel Sale | $50.09", "TOTAL SALE | $50.09"]).discount)
+    }
+
+    func testTwoTaxesAreBothTax() {
+        let rows = ["1x Shrimp Scampi | $24.75", "2x Fish Tacos | $31.50", "Sub-Total | $56.25", "GST 5% | $2.81", "PST 7% | $3.94", "AMOUNT DUE | $63.00", "Gratuity", "-11111"]
+        var draft = reading([("Shrimp Scampi", 1, 2475), ("Fish Tacos", 2, 3150)], subtotal: 5625, total: 6300)
+        draft.tax = cents(281)
+        draft.tip = cents(1_111_100)
+        let checked = draft.grounded(in: rows).reconciled()
+        XCTAssertEqual(checked.tax, cents(675))
+        XCTAssertNil(checked.tip, "A scribble isn't a tip")
+        XCTAssertTrue(checked.isVerified)
+    }
+
+    func testTaxInsideThePricesIsNotAddedToTheTotal() {
+        let rows = ["Butter 250g | 2,29 A", "Vollmilch 1L | 1,19 A", "SUMME | 3,48", "Geg. Girocard | 3,48", "Steuer A 7% | 0,23"]
+        var draft = reading([("Butter 250g", 1, 229), ("Vollmilch 1L", 1, 119)], subtotal: 348, total: 371)
+        draft.tax = cents(23)
+        XCTAssertEqual(draft.grounded(in: rows).reconciled().total, cents(348))
+        // Only the subtotal is 20.00 here; the total's own row was lost.
+        var tavern = reading([("Fish Tacos", 1, 2000)], subtotal: 2000, total: 2178)
+        tavern.tax = cents(178)
+        XCTAssertEqual(tavern.grounded(in: ["Fish Tacos | 20.00", "Subtotal | 20.00", "Tax | 1.78"]).reconciled().total, cents(2178))
+    }
+
+    // MARK: - A closer look at the photo
+
+    /// Draws a receipt where `lines(_:)` places its text.
+    private func page(_ rows: [[(Int, String)]], price: Int = 36) -> ReceiptPage {
+        let size = CGSize(width: 1000, height: 1200)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            let font = UIFont.monospacedSystemFont(ofSize: 33, weight: .regular)
+            for line in lines(rows, price: price) {
+                (line.text as NSString).draw(at: CGPoint(x: line.boundingBox.minX * size.width, y: (1 - line.boundingBox.minY) * size.height - font.ascender),
+                                             withAttributes: [.font: font, .foregroundColor: UIColor(white: 0.15, alpha: 1)])
+            }
+        }
+        return ReceiptPage(image: image.cgImage!, orientation: .up)
+    }
+
+    private func closerLook(printed: [[(Int, String)]], recognized: [[(Int, String)]], rereadingAmounts: Bool = false) -> [String] {
+        ReceiptSecondLook.rows(for: lines(recognized), page: page(printed), angle: 0, rereadingAmounts: rereadingAmounts)
+    }
+
+    func testALostQuantityIsReadFromThePhoto() {
+        let printed = [[(0, "2"), (4, "Short Rib"), (-1, "78.00")], [(0, "1"), (4, "Bibimbap"), (-1, "15.00")], [(6, "Add Egg"), (-1, "2.00")],
+                       [(0, "4"), (4, "Barley Tea"), (-1, "10.00")], [(0, "Total"), (-1, "105.00")]]
+        var recognized = printed
+        recognized[1].removeFirst()
+        recognized[3].removeFirst()
+        XCTAssertEqual(closerLook(printed: printed, recognized: recognized),
+                       ["2 | Short Rib | 78.00", "1 | Bibimbap | 15.00", "+ Add Egg | 2.00", "4 | Barley Tea | 10.00", "Total | 105.00"])
+    }
+
+    func testALostPriceIsReadFromThePhoto() {
+        let printed = [[(0, "Table 7")], [(0, "1 Sparkling Water"), (-1, "4.50")], [(0, "1 Chicken Wings"), (-1, "14.25")], [(3, "no onion")],
+                       [(0, "2 Lobster Roll"), (-1, "57.00")], [(0, "Total"), (-1, "75.75")]]
+        var recognized = printed
+        recognized[2] = [(0, "1 Chicken Wings")]
+        recognized[4][1].1 = "57 00"
+        XCTAssertEqual(closerLook(printed: printed, recognized: recognized),
+                       ["Table 7", "1 Sparkling Water | 4.50", "1 Chicken Wings | 14.25", "+ no onion", "2 Lobster Roll | 57.00", "Total | 75.75"])
+    }
+
+    /// When the numbers don't add up, each amount is read again.
+    func testAMisreadAmountIsReadAgain() {
+        let printed = [[(0, "Pad Kee Mao"), (-1, "29.00")], [(0, "Sticky Rice"), (-1, "9.00")], [(0, "Total"), (-1, "38.00")]]
+        var recognized = printed
+        recognized[1][1].1 = "1.00"
+        XCTAssertEqual(closerLook(printed: printed, recognized: recognized)[1], "Sticky Rice | 1.00", "Not without a reason")
+        XCTAssertEqual(closerLook(printed: printed, recognized: recognized, rereadingAmounts: true),
+                       ["Pad Kee Mao | 29.00", "Sticky Rice | 9.00", "Total | 38.00"])
+    }
+
+    func testAReadingThatDoesNotAddUpLooksAgain() async throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("The model reader needs iOS 26") }
+        let first = ["Pad Kee Mao | 29.00", "Sticky Rice | 1.00", "Subtotal | 38.00", "Tax | 2.00", "Total | 40.00"]
+        let closer = first.map { $0.replacingOccurrences(of: "| 1.00", with: "| 9.00") }
+        func extractor(_ closerRows: [String]) -> ReceiptModelExtractor {
+            ReceiptModelExtractor(generate: { rows, hint in
+                XCTAssertEqual(hint != nil, closerRows == first && rows == first && hint != nil)
+                var draft = ReceiptDraft(items: [.init(name: "Pad Kee Mao", quantity: 1, price: Money(minorUnits: 2900)),
+                                                 .init(name: "Sticky Rice", quantity: 1, price: rows == closer ? Money(minorUnits: 900) : Money(minorUnits: 100))],
+                                         subtotal: Money(minorUnits: 3800), total: Money(minorUnits: 4000), source: .appleIntelligence)
+                draft.tax = Money(minorUnits: 200)
+                return draft
+            }, lookAgain: { closerRows })
+        }
+        let better = try await extractor(closer).extract(rows: first)
+        XCTAssertEqual(better.items.map(\.price.minorUnits), [2900, 900])
+        XCTAssertTrue(better.isVerified)
+        let same = try await extractor(first).extract(rows: first)
+        XCTAssertEqual(same.items.map(\.price.minorUnits), [2900, 100], "The photo said the same, so the first reading stands")
+        XCTAssertFalse(same.isVerified)
+    }
+
+    // MARK: - The receipts in docs/test-receipts
+
+    /// Everything but the model: what it's given to read must already have each
+    /// quantity beside its dish and each add-on marked.
+    func testRowsOfTheTestReceipts() async throws {
+        let expected: [String: [String]] = [
+            "20-noodles-add-ons": ["1 Beef Noodle Soup | 15.50", "+ Extra Noodles | 2.50", "+ Soft Egg | 2.00", "+ No Cilantro", "2 Pork Dumplings | 21.90"],
+            "21-burgers-two-of-a-dish": ["2x Cheeseburger | $25.98", "+ Add Bacon | $3.00", "+ No Onion", "1x Curly Fries | $4.95", "3x Root Beer | $8.85"],
+            "23-barbecue-quantity-column": ["2 | Short Rib | 78.00", "1 | Bibimbap | 15.00", "+ Add Egg | 2.00", "1 | Kimchi Pancake | 13.00", "4 | Barley Tea | 10.00"],
+            "24-diner-quantity-after-name": ["Eggs Benedict | 2 | 33.00", "French Toast | 1 | 13.75", "Drip Coffee | 3 | 9.75", "Hash Browns | 1 | 4.75"],
+            "25-chinese-add-ons": ["红油抄手 | 2 | 36.00", "+ 不要辣", "担担面 | 1 | 16.00", "+ 加煎蛋 | 3.00", "冰豆浆 | 3 | 12.00"]
+        ]
+        for (name, rows) in expected.sorted(by: { $0.key < $1.key }) {
+            let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("docs/test-receipts/\(name).jpg")
+            let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil), name)
+            let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil), name)
+            let read = try await ReceiptReader.itemRows(of: ReceiptReader.recognize([ReceiptPage(image: image, orientation: .up)]))
+            let missing = rows.filter { !read.contains($0) }
+            XCTAssertTrue(missing.isEmpty, "\(name): \(missing) not in \(read)")
+        }
+    }
+}

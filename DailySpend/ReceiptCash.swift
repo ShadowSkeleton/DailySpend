@@ -124,6 +124,24 @@ nonisolated struct ReceiptCash {
         return total
     }
 
+    /// The amount due after a discount, when `total` is what was due before
+    /// it: "Total 126.00", "Discount -13.20", then "Amount due 112.80". All
+    /// three have to be printed in that order and add up.
+    func due(afterDiscountFrom total: Money) -> Money? {
+        guard let start = rows.indices.first(where: { !table.contains($0) && ReceiptDraft.lastAmount(in: rows[$0]) == total && rows[$0].contains(where: \.isLetter) })
+        else { return nil }
+        var discounts = Money.zero
+        for index in rows.indices where index > start && !table.contains(index) {
+            guard let amount = ReceiptDraft.lastAmount(in: rows[index]) else { continue }
+            if dueRows.contains(index) {
+                if discounts > .zero, total - discounts == amount { return amount }
+            } else if Self.matches(Self.folded(rows[index]), Self.lowersTotal) {
+                discounts = discounts + amount.magnitude
+            }
+        }
+        return nil
+    }
+
     // MARK: - Rows
 
     private var dueAmounts: [Money] {
@@ -213,6 +231,6 @@ nonisolated struct ReceiptCash {
     }
 }
 
-private nonisolated extension Money {
+nonisolated extension Money {
     var magnitude: Money { Money(minorUnits: abs(minorUnits)) }
 }

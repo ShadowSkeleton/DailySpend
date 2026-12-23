@@ -422,30 +422,50 @@ nonisolated extension ReceiptDraft {
         var draft = correctingPackSizes(using: rows).groundingTip(in: rows).groundingAmounts(in: rows)
         draft.date = date.map { Self.groundedDate($0, in: rows, now: now) }
         draft.suggestedTips = draft.consistentSuggestions(Self.suggestedTips(in: rows))
-        func isAddOnRow(_ index: Int) -> Bool {
-            let text = rows[index].trimmingCharacters(in: .whitespaces)
-            return text.hasPrefix("-") || text.hasPrefix("+") || text.hasPrefix("•")
+        func isAddOnRow(_ index: Int) -> Bool { ReceiptItemTable.isMarkedAddOn(rows[index]) }
+
+        // "Kaffee 12,98" with "2 Stk x 6,49" below it: the second row counts
+        // the first, and isn't something bought.
+        var quantityBelow: [Int: Int] = [:]
+        for index in rows.indices.dropFirst() {
+            if let count = Self.quantityRow(rows[index], explaining: rows[index - 1]) { quantityBelow[index - 1] = count }
         }
 
+        let bracketed = Self.quantitiesInBrackets(rows)
         var usedRows = Set<Int>()
         var matched: [(item: LineItem, row: Int?)] = []
         for item in draft.items {
             let base = Self.baseItemName(item.name)
             guard !base.isEmpty else { matched.append((item, nil)); continue }
-            let candidates = rows.indices.filter { rows[$0].localizedCaseInsensitiveContains(base) }
+            let found = rows.indices.filter { Self.range(of: base, in: rows[$0]) != nil }
+            let candidates = found.filter { quantityBelow[$0 - 1] == nil }
+            if candidates.isEmpty, !found.isEmpty { continue }
             if let row = candidates.first(where: { !usedRows.contains($0) && !isAddOnRow($0) && Self.lastAmount(in: rows[$0]) != nil }),
                let price = Self.lastAmount(in: rows[row]) {
                 usedRows.insert(row)
                 var line = item
                 line.name = base
                 line.price = price
+                if let quantity = bracketed[row] {
+                    line.quantity = quantity
+                    line.name = base.replacing(/\s*\(\d{1,2}\)$/, with: "")
+                } else if let quantity = quantityBelow[row] ?? Self.printedQuantity(of: base, in: rows[row]) {
+                    line.quantity = quantity
+                } else if line.quantity > 1, !Self.printsNumber(line.quantity, in: rows, near: row, except: quantityBelow[row - 2] == nil ? nil : row - 1) {
+                    // The model filled a gap, often with the price: "60 x" for
+                    // 60.00.
+                    line.quantity = 1
+                }
                 matched.append((line, row))
             } else if candidates.contains(where: { usedRows.contains($0) || isAddOnRow($0) }) {
                 // A repeat of an item already listed, or an add-on that is
                 // handled with its item below.
                 continue
             } else {
-                matched.append((item, nil))
+                var line = item
+                // "6" isn't how many when only "6.666 gallons" is printed.
+                if line.quantity > 1, !rows.isEmpty, !rows.contains(where: { Self.printsNumber(line.quantity, in: $0) }) { line.quantity = 1 }
+                matched.append((line, nil))
             }
         }
 
@@ -459,7 +479,7 @@ nonisolated extension ReceiptDraft {
             } else if let amount = Self.lastAmount(in: rows[index]) {
                 if isAddOnRow(index), let currentItem, amount > .zero {
                     addOns[currentItem, default: .zero] = addOns[currentItem, default: .zero] + amount
-                } else if !isAddOnRow(index) {
+                } else if !isAddOnRow(index), !ReceiptItemTable.describesPrice(rows[index]) {
                     currentItem = nil
                 }
             }
@@ -469,7 +489,8 @@ nonisolated extension ReceiptDraft {
         let claimed = Set(matched.compactMap(\.row))
         guard !addOns.isEmpty else {
             draft.items = plain
-            return draft.recoveringMissedItems(in: rows, claimed: claimed)
+            return draft.recoveringMissedItems(in: rows, claimed: claimed).droppingInventedSubtotal(in: rows)
+                .explainingTotal(in: rows, after: claimed.max())
         }
         let withAddOns = matched.enumerated().map { index, entry -> LineItem in
             var line = entry.item
@@ -477,12 +498,81 @@ nonisolated extension ReceiptDraft {
             return line
         }
         func distance(_ items: [LineItem]) -> Int64 {
-            guard let subtotal = draft.subtotal.map({ Money(minorUnits: abs($0.minorUnits)) }) else { return 0 }
-            return abs((items.reduce(Money.zero) { $0 + $1.price } - subtotal).minorUnits)
+            // Chinese receipts often print only the total.
+            guard let target = draft.subtotal?.magnitude ?? draft.total.map({ $0 - (draft.tax ?? .zero) - (draft.tip ?? .zero) }) else { return 0 }
+            return abs((items.reduce(Money.zero) { $0 + $1.price } - target).minorUnits)
         }
         // Add-ons are charged on most receipts, so they win ties.
         draft.items = distance(plain) < distance(withAddOns) ? plain : withAddOns
-        return draft.recoveringMissedItems(in: rows, claimed: claimed)
+        return draft.recoveringMissedItems(in: rows, claimed: claimed).droppingInventedSubtotal(in: rows)
+            .explainingTotal(in: rows, after: claimed.max())
+    }
+
+    /// The quantity in a row such as "2 Stk x 6,49" or "3 @ 1.19", when it
+    /// times the unit price is exactly the amount on the row above.
+    static func quantityRow(_ row: String, explaining above: String) -> Int? {
+        guard let match = row.prefixMatch(of: /\s*(\d{1,2})\s*[^\d\s@xX×|]{0,4}\s*[@xX×]\s*[$€£¥]?\s*\d/), let count = Int(match.1), count > 1,
+              let unit = amounts(in: row).first, let amount = lastAmount(in: above), above.contains(where: \.isLetter) else { return nil }
+        return ReceiptItemTable.quotient(amount, by: unit) == count ? count : nil
+    }
+
+    /// Quantities printed as "Barley Tea (4)", by row. "Dumplings (6)" alone is
+    /// a portion of six, so every dish has to end that way and one say "(1)",
+    /// which no portion does.
+    static func quantitiesInBrackets(_ rows: [String]) -> [Int: Int] {
+        var counts: [Int: Int] = [:]
+        for (index, row) in rows.enumerated() where lastAmount(in: row) != nil && row.contains(where: \.isLetter) {
+            if isSummaryLabel(row) { if counts.isEmpty { continue } else { break } }
+            if ReceiptItemTable.isMarkedAddOn(row) || ReceiptItemTable.describesPrice(row) { continue }
+            guard let match = row.firstMatch(of: /\((\d{1,2})\)\s*\|/), let count = Int(match.1), count > 0 else { return [:] }
+            counts[index] = count
+        }
+        return counts.count > 1 && counts.values.contains(1) ? counts : [:]
+    }
+
+    /// Whether `number` is printed by itself, not inside an amount, on an
+    /// item's row or on a row beside it that only explains a price.
+    static func printsNumber(_ number: Int, in rows: [String], near row: Int, except other: Int? = nil) -> Bool {
+        [row - 1, row, row + 1].contains { index in
+            rows.indices.contains(index) && index != other && (index == row || ReceiptItemTable.describesPrice(rows[index]))
+                && printsNumber(number, in: rows[index])
+        }
+    }
+
+    private static func printsNumber(_ number: Int, in row: String) -> Bool {
+        row.range(of: "(?<![\\d.,:/-])\(number)(?![\\d:/-]|[.,]\\d)", options: .regularExpression) != nil
+    }
+
+    /// Where a name is printed. Recognition and the model space Chinese names
+    /// differently: "抽纸 3包" and "抽纸3包".
+    static func range(of name: String, in row: String) -> Range<String.Index>? {
+        if let range = row.range(of: name, options: .caseInsensitive) { return range }
+        guard name.unicodeScalars.contains(where: { (0x4E00...0x9FFF).contains($0.value) }) else { return nil }
+        let pattern = name.filter { !$0.isWhitespace }.map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "\\s*")
+        return row.range(of: pattern, options: [.regularExpression, .caseInsensitive])
+    }
+
+    /// How many were bought, when the item's row leaves no doubt: a number
+    /// right before the name ("2 Ramen", "2x | Ramen"), "x2" after it, "2 @",
+    /// a number alone between the name and the price, or a unit price that goes
+    /// into the amount exactly. Numbers that belong to the name ("7 Up", "Bao
+    /// Buns (2)") aren't quantities.
+    static func printedQuantity(of name: String, in row: String) -> Int? {
+        guard let range = range(of: name, in: row) else { return nil }
+        let before = row[..<range.lowerBound].trimmingCharacters(in: CharacterSet(charactersIn: " |"))
+        if let count = ReceiptItemTable.quantity(before) { return count }
+        let after = row[range.upperBound...]
+        if let match = after.firstMatch(of: /(?:^|[\s|)）])[xX×]\s?(\d{1,2})(?![\d.,]|\s?\w)/) ?? after.firstMatch(of: /(?:^|[\s|])(\d{1,2})\s?@/),
+           let count = Int(match.1), count > 0 { return count }
+        let amounts = amounts(in: String(after))
+        // "Drip Coffee | 3 | 9.75": a number with a column of its own.
+        if amounts.count == 1, let match = after.wholeMatch(of: /[)）]?\s*\|\s*(\d{1,2})\s*\|[^|]*/), let count = Int(match.1), count > 0 { return count }
+        guard amounts.count == 2, let count = ReceiptItemTable.quotient(amounts[1], by: amounts[0]) else { return nil }
+        // "2kg | 5.00 | 10.00" is one item, and another number printed in
+        // between disagrees with the arithmetic.
+        let printed = after.split(separator: "|").compactMap { ReceiptItemTable.quantity(String($0)) }
+        guard packSize(count, in: String(after)) == nil else { return nil }
+        return printed.isEmpty || printed.contains(count) ? count : nil
     }
 
     /// An item's name without add-on details the model may have appended,
@@ -692,6 +782,13 @@ nonisolated extension ReceiptDraft {
         draft.subtotal = grounded(subtotal, labeled(subtotalWords, excluding: [], pick: \.last))
         draft.tax = grounded(tax, labeled(["tax", "vat", "gst", "hst", "税"],
                                           excluding: ["total", "合计", "incl", "含税"] , pick: \.last))
+        // One printed amount can't be both the tax and the tip.
+        if let tax = draft.tax, tax == draft.tip {
+            let printing = receiptRows.filter { Self.amounts(in: $0).contains(tax) }
+            if printing.count == 1, let row = printing.first {
+                if ["tax", "vat", "gst", "hst", "税", "稅"].contains(where: row.lowercased().contains) { draft.tip = nil } else { draft.tax = nil }
+            }
+        }
         // The largest labeled total: "Total savings" and the like are smaller.
         let labeledTotal = labeled(["total", "合计", "总计", "amount due", "balance due", "应付", "实付"],
                                    excluding: subtotalWords + ["saving", "节省", "优惠"], pick: { $0.max() })
@@ -719,7 +816,27 @@ nonisolated extension ReceiptDraft {
         if let total = draft.total, printed.contains(total), !(isModelsTotal && addsUp && total == self.total) {
             draft.total = cash.spent(insteadOf: total, allowingAdjustments: !isModelsTotal)
         }
+        if let total = draft.total, let due = cash.due(afterDiscountFrom: total) {
+            draft.total = due
+            draft.discount = draft.discount ?? total - due
+        }
         draft.totalIsPrinted = draft.total.map { printed.contains($0) || $0 == cash.kept }
+        // An amount far above the total is something else, such as "Gallons
+        // 13.388" read as thousands.
+        if let total = draft.total, draft.totalIsPrinted == true {
+            func isMisread(_ amount: Money) -> Bool {
+                amount > total + charged(discount) && (!printed.contains(amount) || amount.minorUnits / 10 > total.minorUnits)
+            }
+            if draft.subtotal.map(isMisread) == true { draft.subtotal = nil }
+            if draft.tip.map(isMisread) == true { draft.tip = nil }
+            if draft.tax.map(isMisread) == true { draft.tax = nil }
+            let first = draft.items.first
+            draft.items.removeAll { isMisread($0.price) }
+            if draft.items.isEmpty, var item = first {
+                item.price = draft.subtotal ?? total - (draft.tax ?? .zero) - (draft.tip ?? .zero)
+                draft.items = [item]
+            }
+        }
         return draft
     }
 
@@ -750,12 +867,89 @@ nonisolated extension ReceiptDraft {
                 .filter { Self.amounts(in: $0).isEmpty }
                 .max { $0.filter(\.isLetter).count < $1.filter(\.isLetter).count } ?? ""
             guard name.contains(where: \.isLetter) else { continue }
-            recovered.append(LineItem(name: Self.readableName(name), quantity: 1, price: price))
+            recovered.append(LineItem(name: Self.readableName(name), quantity: Self.printedQuantity(of: name, in: row) ?? 1, price: price))
         }
         guard !recovered.isEmpty,
               itemsTotal + recovered.reduce(.zero, { $0 + $1.price }) == subtotal else { return self }
         var draft = self
         draft.items += recovered
+        return draft
+    }
+
+    /// Many Chinese receipts print no subtotal, and the model may add one up,
+    /// wrongly. When it isn't printed and the items lead to the total without
+    /// it, a split must not be fitted to it.
+    func droppingInventedSubtotal(in rows: [String]) -> ReceiptDraft {
+        guard let subtotal, let total, subtotal != itemsTotal, !rows.contains(where: { Self.amounts(in: $0).contains(subtotal) }),
+              itemsTotal - (discount?.magnitude ?? .zero) + (tax ?? .zero) + (tip ?? .zero) == total else { return self }
+        var draft = self
+        draft.subtotal = nil
+        return draft
+    }
+
+    /// What is printed between the last item and the total: packing and
+    /// delivery fees, money off, a second tax. The model often leaves these
+    /// out or puts one in the wrong place. They are used only when they lead
+    /// from the items to the printed total exactly. Fees go with the tax, as in
+    /// `taxForSplit`.
+    func explainingTotal(in rows: [String], after lastItem: Int?) -> ReceiptDraft {
+        guard let total, total > .zero else { return self }
+        guard let lastItem else {
+            // The items already lead to the total, so nothing was taken off.
+            guard discount != nil, subtotal == nil, itemsTotal + (tax ?? .zero) + (tip ?? .zero) == total else { return self }
+            var draft = self
+            draft.discount = nil
+            return draft
+        }
+        let after = rows.indices.filter { $0 > lastItem }
+        func has(_ row: String, _ words: [String]) -> Bool { words.contains { row.lowercased().contains($0) } }
+        let subtotals = ["subtotal", "sub total", "sub-total", "小计", "小計"]
+        var draft = self
+
+        // "SUMME 3,48" below items that add up to 3.48, with the tax in it:
+        // the total isn't 3.71, which is printed nowhere.
+        if totalIsPrinted == false, after.contains(where: { Self.lastAmount(in: rows[$0]) == itemsTotal && !has(rows[$0], subtotals) }) {
+            draft.total = itemsTotal
+            draft.totalIsPrinted = true
+            draft.tax = nil
+            draft.tip = nil
+            draft.discount = nil
+            if subtotal != itemsTotal { draft.subtotal = nil }
+            return draft
+        }
+        guard totalIsPrinted == true, let end = after.first(where: { Self.lastAmount(in: rows[$0]) == total && !has(rows[$0], subtotals) }) else { return self }
+
+        var taxes = Money.zero, tips = Money.zero, reductions = Money.zero
+        let guide = Self.tipTableRows(in: rows)
+        for index in after where index < end && !guide.contains(index) {
+            let row = rows[index]
+            guard let amount = Self.lastAmount(in: row), amount != .zero, !ReceiptItemTable.describesPrice(row) else { continue }
+            if amount < .zero || has(row, ["discount", "coupon", "saving", "优惠", "優惠", "折扣", "满减", "立减"]) {
+                reductions = reductions + amount.magnitude
+            } else if has(row, subtotals) {
+                continue
+            } else if has(row, ["服务费", "服務費", "小费", "gratuity", "service"]) || row.contains(/(?i)\btips?\b/) {
+                tips = tips + amount
+            } else if row.contains(/(?i)\b(tax|vat|gst|hst|pst|qst)\b|税|稅/) {
+                taxes = taxes + amount
+            } else if Self.isSummaryLabel(row) {
+                // Before the fees: 消费合计 is a total.
+                continue
+            } else if row.contains(/(?i)\b(fees?|delivery|surcharge|deposit)\b|费|費/) {
+                taxes = taxes + amount
+            } else {
+                // Perhaps an item that was missed.
+                return self
+            }
+        }
+        // The model may have copied the total.
+        let isSubtotalPrinted = subtotal.map { subtotal in rows[..<end].contains { Self.amounts(in: $0).contains(subtotal) } } ?? false
+        guard itemsTotal - reductions + taxes + tips == total,
+              !isSubtotalPrinted || subtotal == itemsTotal || subtotal == itemsTotal - reductions else { return self }
+        draft.tax = taxes > .zero ? taxes : nil
+        draft.tip = tips > .zero ? tips : nil
+        draft.discount = reductions > .zero ? reductions : nil
+        if !isSubtotalPrinted { draft.subtotal = nil }
         return draft
     }
 
@@ -865,6 +1059,20 @@ nonisolated enum ReceiptTextLayout {
 
     /// Printed rows with the combined bounds of their fragments, top first.
     static func rowLines(from lines: [ReceiptAmountParser.Line]) -> [ReceiptAmountParser.Line] {
+        fragmentRows(from: lines).map(joined)
+    }
+
+    /// One printed row as text, with " | " between its columns.
+    static func joined(_ fragments: [ReceiptAmountParser.Line]) -> ReceiptAmountParser.Line {
+        let text = fragments
+            .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .joined(separator: " | ")
+        let bounds = fragments.dropFirst().reduce(fragments[0].boundingBox) { $0.union($1.boundingBox) }
+        return ReceiptAmountParser.Line(text: text, boundingBox: bounds)
+    }
+
+    /// The fragments of each printed row from left to right, top row first.
+    static func fragmentRows(from lines: [ReceiptAmountParser.Line]) -> [[ReceiptAmountParser.Line]] {
         struct Row {
             var midY: CGFloat
             var height: CGFloat
@@ -885,14 +1093,53 @@ nonisolated enum ReceiptTextLayout {
         }
         return rows
             .sorted { $0.midY > $1.midY }
-            .map { row in
-                let fragments = row.fragments.sorted { $0.boundingBox.minX < $1.boundingBox.minX }
-                let text = fragments
-                    .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .joined(separator: " | ")
-                let bounds = fragments.dropFirst().reduce(fragments[0].boundingBox) { $0.union($1.boundingBox) }
-                return ReceiptAmountParser.Line(text: text, boundingBox: bounds)
-            }
+            .map { row in row.fragments.sorted { $0.boundingBox.minX < $1.boundingBox.minX } }
+    }
+
+    /// Writes "28" as "28.00" on receipts that print prices without cents, as
+    /// many in China do, so they can be checked like any others. Only for a
+    /// page without a single amount in cents, whose last column is clearly
+    /// prices: the total has a currency sign, or the rest add up to it.
+    static func addingCents(to lines: [ReceiptAmountParser.Line]) -> [ReceiptAmountParser.Line] {
+        guard !lines.contains(where: { ReceiptDraft.lastAmount(in: $0.text) != nil }) else { return lines }
+        struct Price {
+            var line: ReceiptAmountParser.Line
+            var amount: Money
+            var text: String
+            var isMarked: Bool
+            var isSummary: Bool
+        }
+        var prices = fragmentRows(from: lines).compactMap { row -> Price? in
+            // "·" is how a small "¥" is often recognized, and "F" or "T" a "元".
+            guard row.count > 1, row[0].text.contains(where: \.isLetter), let last = row.last,
+                  let match = last.text.wholeMatch(of: /\s*([-−]?)\s*([¥￥$€£·•]?)\s*([-−]?)\s*(\d{1,3}(?:,\d{3})+|\d{1,5})(?:\.(\d))?\s*([元圆円FT]?)\s*/),
+                  let whole = Int64(match.4.filter(\.isNumber)) else { return nil }
+            let isNegative = !match.1.isEmpty || !match.3.isEmpty
+            let cents = whole * 100 + (match.5.flatMap { Int64($0) } ?? 0) * 10
+            return Price(line: last, amount: Money(minorUnits: isNegative ? -cents : cents),
+                         text: (isNegative ? "-" : "") + (match.2.isEmpty ? "" : "¥￥·•".contains(match.2) ? "¥" : match.2)
+                             + "\(cents / 100)." + (cents % 100 < 10 ? "0" : "") + "\(cents % 100)",
+                         isMarked: !match.2.isEmpty || !match.6.isEmpty, isSummary: ReceiptDraft.isSummaryLabel(joined(row).text))
+        }
+        guard prices.count > 2 || prices.count > 1 && prices.allSatisfy(\.isMarked),
+              let first = prices.firstIndex(where: \.isSummary) else { return lines }
+        let bought = prices[..<first].reduce(Money.zero) { $0 + $1.amount }
+        // "208元" can come back as "2087".
+        for index in prices.indices where index >= first && prices[index].amount == Money(minorUnits: bought.minorUnits * 10 + 700) {
+            prices[index].amount = bought
+            prices[index].text = "\(bought.minorUnits / 100).00"
+        }
+        guard prices[first].isMarked || prices.filter(\.isMarked).count * 2 > prices.count
+                || prices[first...].contains(where: { $0.amount == bought }) else { return lines }
+        return lines.map { line in
+            prices.first { $0.line == line }.map { ReceiptAmountParser.Line(text: $0.text, boundingBox: line.boundingBox) } ?? line
+        }
+    }
+
+    /// Whether `addingCents(to:)` has written the prices of this page.
+    static func isWithoutCents(_ lines: [ReceiptAmountParser.Line]) -> Bool {
+        let amounts = lines.compactMap { ReceiptDraft.lastAmount(in: $0.text)?.minorUnits }
+        return amounts.count > 1 && amounts.allSatisfy { $0 % 10 == 0 } && amounts.filter { $0 % 100 == 0 }.count * 3 > amounts.count * 2
     }
 
     /// Fits recognized rows into a character budget. Address lines at the top
@@ -953,6 +1200,49 @@ nonisolated enum ReceiptSkew {
         // Very small angles are noise; very large ones are a sideways photo,
         // which orientation metadata handles instead.
         return abs(angle) < 0.004 || abs(angle) > 0.35 ? 0 : angle
+    }
+
+    /// The tilt that puts prices beside their names. Short names, common in
+    /// Chinese, often have no measurable baseline, so a slightly tilted photo
+    /// splits into rows of names and rows of prices. The edges of the printed
+    /// columns lean by the same angle. The measured `angle` stays unless both
+    /// edges agree on another, or one of them leaves fewer prices alone.
+    static func angle(aligning lines: [ReceiptAmountParser.Line], from angle: CGFloat, imageSize size: CGSize) -> CGFloat {
+        // "12.90", "¥38", or "16" by itself, but not a date or a barcode.
+        func isPrice(_ text: String) -> Bool {
+            text.wholeMatch(of: /[-−]?\s*[¥￥$€£·•]?\s*[-−]?\s*(?:\d{1,5}|\d{1,3}(?:[.,]\d{3})+)(?:[.,]\d{1,2})?\s*[€元圆円]?/) != nil
+        }
+        func lonePrices(_ angle: CGFloat) -> Int {
+            ReceiptTextLayout.fragmentRows(from: straighten(lines, angle: angle, imageSize: size))
+                .filter { row in
+                    !row.contains { $0.text.contains(where: \.isLetter) } && row.last.map { isPrice($0.text) && $0.boundingBox.minX > 0.5 } == true
+                }.count
+        }
+        let alone = lonePrices(angle)
+        /// The median lean of a column edge, over every pair of its lines.
+        func lean(_ edge: [CGPoint]) -> CGFloat? {
+            var angles: [CGFloat] = []
+            for (index, upper) in edge.enumerated() {
+                for lower in edge[(index + 1)...] where abs(upper.y - lower.y) * size.height > size.height * 0.05 {
+                    angles.append(-atan((upper.x - lower.x) * size.width / ((upper.y - lower.y) * size.height)))
+                }
+            }
+            guard edge.count > 2, !angles.isEmpty else { return nil }
+            let median = angles.sorted()[angles.count / 2]
+            return abs(median) > 0.15 ? nil : median
+        }
+        let prices = lines.filter { isPrice($0.text) && $0.boundingBox.minX > 0.5 }
+        let margin = lines.map(\.boundingBox.minX).min() ?? 0
+        let names = lines.filter { $0.text.contains(where: \.isLetter) && $0.boundingBox.minX < margin + 0.12 }
+        let right = lean(prices.map { CGPoint(x: $0.boundingBox.maxX, y: $0.boundingBox.midY) })
+        let left = lean(names.map { CGPoint(x: $0.boundingBox.minX, y: $0.boundingBox.midY) })
+        let both = right.flatMap { right in left.map { (right + $0) / 2 } }
+        // Two edges that agree know better than a few short words.
+        if let right, let left, let both, abs(right - left) < 0.012, abs(both - angle) > 0.006, lonePrices(both) <= alone { return both }
+        guard alone > 1 else { return angle }
+        return [right, both, left].compactMap { $0 }.map { ($0, lonePrices($0)) }
+            .filter { $0.1 * 2 <= alone }
+            .min { $0.1 < $1.1 }?.0 ?? angle
     }
 
     /// Rotates each fragment's center around the image center by `-angle`,
