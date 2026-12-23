@@ -680,10 +680,10 @@ final class DailySpendUITests: XCTestCase {
     @MainActor
     func testCategoriesStayAboveTheKeyboardWhileTypingAnAmount() throws {
         let add = app.buttons["Add expense"]
-        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertTrue(add.waitForExistence(timeout: 30))
         add.tap()
         let amount = app.textFields["expense-amount"].firstMatch
-        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        XCTAssertTrue(amount.waitForExistence(timeout: 30))
         amount.tap()
         amount.typeText("12")
         // A category in the grid's first row (the button's label includes its name).
@@ -694,7 +694,7 @@ final class DailySpendUITests: XCTestCase {
             grocery.exists && save.exists && grocery.frame.midY < save.frame.minY && grocery.isHittable
         }, evaluatedWith: nil)
         // Hosted CI simulators can take several seconds per UI snapshot.
-        wait(for: [visible], timeout: 10)
+        wait(for: [visible], timeout: 30)
         XCTAssertTrue(amount.isHittable, "The amount being typed stays in view")
         attachScreenshot(named: "Categories above the keyboard")
         grocery.tap()

@@ -1,4 +1,5 @@
 import ImageIO
+import os
 import XCTest
 @testable import DailySpend
 
@@ -369,12 +370,16 @@ final class ReceiptCashAndLimitsTests: XCTestCase {
             await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in }
             return ReceiptDraft(source: .appleIntelligence)
         }, timeLimit: .milliseconds(300))
-        let start = ContinuousClock.now
-        let draft = try await ReceiptReader(modelReading: { try await model.extract(rows: $0) })
-            .read([try testReceipt("18-deli-cash-change")])
+        // Measured from when the model is asked: reading the photo first can
+        // take many seconds on a hosted Mac.
+        let asked = OSAllocatedUnfairLock<ContinuousClock.Instant?>(initialState: nil)
+        let draft = try await ReceiptReader(modelReading: { rows in
+            asked.withLock { $0 = .now }
+            return try await model.extract(rows: rows)
+        }).read([try testReceipt("18-deli-cash-change")])
         XCTAssertEqual(draft.source, .textRecognition)
         XCTAssertEqual(draft.amountToRecord, cents(1851))
-        XCTAssertLessThan(ContinuousClock.now - start, .seconds(15))
+        XCTAssertLessThan(ContinuousClock.now - (try XCTUnwrap(asked.withLock { $0 })), .seconds(15))
     }
 
     /// The model can end with a cancellation of its own. Only the person
