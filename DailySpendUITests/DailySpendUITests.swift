@@ -557,6 +557,14 @@ final class DailySpendUITests: XCTestCase {
     }
 
     @MainActor
+    func testReplacingNeedsASafetyBackup() throws {
+        app.terminate()
+        app.launchArguments += ["-seed-demo-data"]
+        app.launch()
+        try RestoreSteps(app: app, patience: patience).check()
+    }
+
+    @MainActor
     func testAboutDailySpendOpensOnFirstTap() throws {
         let settingsTab = navigationButton(named: "Settings")
         XCTAssertTrue(settingsTab.waitForExistence(timeout: patience))

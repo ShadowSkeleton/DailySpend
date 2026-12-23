@@ -146,17 +146,21 @@ private struct DevicePostureReader: ViewModifier {
 
 // MARK: - Two pages
 
-/// Two pages that meet at the fold. In the compact layout only the first one
-/// is there. It stays the same view through every change, so folding the phone
-/// never loses what was typed or chosen on it. What the second page holds must
-/// be kept by whoever shows it.
+/// Two pages that meet at the fold. In the compact layout only one is there,
+/// the first unless `lasting` says otherwise. It stays the same view through
+/// every change, so folding the phone never loses what was typed or chosen on
+/// it. What the other page holds must be kept by whoever shows it.
 struct FoldAwarePanes<Primary: View, Secondary: View>: View {
+    enum Page { case first, second }
+
     @Environment(\.devicePosture) private var posture
     @Environment(\.deviceFold) private var fold
+    private let lasting: Page
     private let primary: Primary
     private let secondary: Secondary
 
-    init(@ViewBuilder primary: () -> Primary, @ViewBuilder secondary: () -> Secondary) {
+    init(lasting: Page = .first, @ViewBuilder primary: () -> Primary, @ViewBuilder secondary: () -> Secondary) {
+        self.lasting = lasting
         self.primary = primary()
         self.secondary = secondary()
     }
@@ -166,8 +170,10 @@ struct FoldAwarePanes<Primary: View, Secondary: View>: View {
             let origin = proxy.frame(in: .global).origin
             FoldLayout(posture: posture, fold: fold?.moved(by: CGPoint(x: -origin.x, y: -origin.y))) {
                 // VoiceOver reads one page to its end before the other.
-                primary.accessibilityElement(children: .contain)
-                if posture != .compact {
+                if posture != .compact || lasting == .first {
+                    primary.accessibilityElement(children: .contain)
+                }
+                if posture != .compact || lasting == .second {
                     secondary.accessibilityElement(children: .contain)
                 }
             }
@@ -202,6 +208,36 @@ nonisolated struct FoldLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for (subview, page) in zip(subviews, Self.pages(in: bounds.size, posture: posture, fold: fold)) {
             subview.place(at: CGPoint(x: bounds.minX + page.minX, y: bounds.minY + page.minY), proposal: ProposedViewSize(page.size))
+        }
+    }
+}
+
+// MARK: - Alone on the screen
+
+/// The middle for what is alone on the screen, such as App Lock. Beside the
+/// column of buttons on iPhone Duo, iOS centers in the room that is left. While
+/// the phone is partly open, one page holds it, so nothing is on the fold.
+struct CenteredOnScreen: ViewModifier {
+    @Environment(\.devicePosture) private var posture
+    @Environment(\.deviceFold) private var fold
+    @State private var column: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        if !DuoFeatures.twoPages {
+            content
+        } else if posture != .compact, fold?.isBent == true {
+            // iOS asks for the passcode on the first page, too.
+            FoldAwarePanes {
+                content.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } secondary: {
+                Color.clear
+            }
+        } else {
+            content
+                .padding(.leading, max(column, 0))
+                .padding(.trailing, max(-column, 0))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.trailing - $0.safeAreaInsets.leading } action: { column = $0 }
         }
     }
 }

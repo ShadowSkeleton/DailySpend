@@ -148,6 +148,37 @@ final class DuoSupportTests: XCTestCase {
         XCTAssertEqual(Set(log.shown["second"] ?? []).count, 2, "The second page starts anew after the compact layout")
     }
 
+    /// Settings keeps its second page instead, with what is open on it.
+    func testTheSecondPageCanBeTheOneThatStays() async throws {
+        final class Opened { var path = [1, 2] }
+        let log = Log(), opened = Opened()
+        func panes(_ posture: DevicePosture) -> some View {
+            FoldAwarePanes(lasting: .second) { Page(name: "first", log: log) } secondary: {
+                NavigationStack(path: Binding { opened.path } set: { opened.path = $0 }) {
+                    Page(name: "root", log: log).navigationDestination(for: Int.self) { Page(name: "opened \($0)", log: log) }
+                }
+            }
+            .environment(\.devicePosture, posture)
+            .ignoresSafeArea()
+        }
+        let host = UIHostingController(rootView: panes(.openFlat))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 800, height: 700)
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        for posture in [DevicePosture.openFlat, .compact, .openFlat, .tabletop, .compact] {
+            host.rootView = panes(posture)
+            host.view.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertEqual(opened.path, [1, 2], "\(posture)")
+            XCTAssertEqual(log.frames["opened 2"]?.width, posture == .openFlat ? 400 : 800, "\(posture)")
+        }
+        XCTAssertEqual(Set(log.shown["opened 2"] ?? []).count, 1, "Never replaced")
+        XCTAssertEqual(Set(log.shown["first"] ?? []).count, 2, "Away while the phone is closed")
+    }
+
     // MARK: - The outer screen
 
     func testOnlyAClosedDuoHasAColumnOnOneSide() throws {

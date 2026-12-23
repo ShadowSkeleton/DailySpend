@@ -13,6 +13,7 @@ import os
 
 DEBUG_ONLY_UI_TESTS = (
     "testDebugDemoDataMakesDashboardAndInsightsTestable",
+    "testReplacingNeedsASafetyBackup",
     "testHomeScanFillsANewExpenseForReview",
     "testScannedReceiptFillsBothSplitModes",
     "testScanLinkOpensTheScannerForReview",

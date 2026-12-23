@@ -740,6 +740,212 @@ final class DuoUITests: XCTestCase {
         picture("86 Dark, total")
     }
 
+    // MARK: - Settings, the tour, and App Lock
+
+    /// All of Settings is there at once, and what opens from it is beside it.
+    @MainActor
+    func testSettingsOnTwoPages() throws {
+        try open(tab: "Settings")
+        let middle = app.windows.firstMatch.frame.midX
+        let limits = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Category Limits'")).firstMatch
+        XCTAssertTrue(limits.waitForExistence(timeout: patience))
+        for first in [app.buttons["refresh-icloud-status"], limits, app.switches["Require Device Authentication"]] {
+            XCTAssertTrue(first.isHittable, first.label)
+            XCTAssertLessThan(first.frame.maxX, middle)
+        }
+        let second = ["create-json-backup", "restore-json-backup", "whats-new-replay", "about-dailyspend"].map { app.buttons[$0] }
+        for button in second {
+            XCTAssertTrue(button.isHittable, button.label)
+            XCTAssertGreaterThan(button.frame.minX, middle)
+        }
+        XCTAssertGreaterThan(app.descendants(matching: .any)["receipt-intelligence-status"].firstMatch.frame.minX, middle)
+        assertNothingOnTheFold("Settings")
+        picture("90 Settings")
+
+        // The limits, beside the whole budget.
+        limits.tap()
+        XCTAssertTrue(app.navigationBars["Category Budgets"].waitForExistence(timeout: patience))
+        XCTAssertGreaterThan(app.staticTexts["Utilities"].firstMatch.frame.minX, middle)
+        picture("91 Category limits")
+        let field = app.cells.containing(.staticText, identifier: "Transport").textFields.firstMatch
+        field.tap()
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: patience))
+        XCTAssertTrue(field.isHittable)
+        picture("92 Typing a limit")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Category Budgets"].waitForNonExistence(timeout: patience))
+
+        // About, and what opens from it, with the list beside them.
+        app.buttons["about-dailyspend"].tap()
+        XCTAssertTrue(app.staticTexts["Private spending. Fair splitting."].waitForExistence(timeout: patience))
+        XCTAssertGreaterThan(app.staticTexts["Everyday spending, made clear"].frame.minX, middle)
+        XCTAssertTrue(limits.isHittable)
+        assertNothingOnTheFold("About")
+        picture("93 About")
+        let policy = app.buttons["privacy-policy"]
+        for _ in 0..<5 where !policy.isHittable { app.collectionViews.element(boundBy: 1).swipeUp() }
+        policy.tap()
+        XCTAssertTrue(app.staticTexts["Your Data"].waitForExistence(timeout: patience))
+        XCTAssertGreaterThan(app.staticTexts["Your Data"].frame.minX, middle)
+        picture("94 Privacy policy")
+        // It is still open after a look at another tab.
+        app.buttons["Home"].firstMatch.tap()
+        app.buttons["Settings"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Your Data"].waitForExistence(timeout: patience))
+        app.buttons["BackButton"].firstMatch.tap()
+        XCTAssertTrue(policy.waitForExistence(timeout: patience))
+        app.buttons["BackButton"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["create-json-backup"].waitForExistence(timeout: patience))
+    }
+
+    @MainActor
+    func testTypingInSettingsOnTwoPages() throws {
+        try open(tab: "Settings")
+        let middle = app.windows.firstMatch.frame.midX
+        let threshold = app.textFields["alert-threshold"].firstMatch
+        XCTAssertTrue(threshold.waitForExistence(timeout: patience))
+        threshold.tap()
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: patience))
+        XCTAssertTrue(threshold.isHittable)
+        picture("95 Typing in Settings")
+        app.buttons["keyboard-dismiss"].firstMatch.tap()
+        XCTAssertTrue(app.keyboards.element.waitForNonExistence(timeout: patience))
+
+        // The backup's passphrase has the second page.
+        app.buttons["create-json-backup"].tap()
+        XCTAssertTrue(app.navigationBars["Encrypt Backup"].waitForExistence(timeout: patience))
+        let first = app.secureTextFields.element(boundBy: 0), again = app.secureTextFields.element(boundBy: 1), encrypt = app.buttons["Encrypt"].firstMatch
+        XCTAssertGreaterThan(first.frame.minX, middle)
+        XCTAssertFalse(encrypt.isEnabled)
+        picture("96 Passphrase")
+        first.tap()
+        first.typeText("correct horse")
+        again.tap()
+        again.typeText("correct horsf")
+        XCTAssertFalse(encrypt.isEnabled, "They differ")
+        picture("97 Typing a passphrase")
+        again.typeText(XCUIKeyboardKey.delete.rawValue + "e")
+        XCTAssertTrue(encrypt.isEnabled)
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(first.waitForNonExistence(timeout: patience))
+        XCTAssertTrue(app.buttons["create-json-backup"].isHittable)
+    }
+
+    @MainActor
+    func testSettingsInOtherLanguagesAndSizes() throws {
+        try open(tab: "设置", isChinese: true)
+        XCTAssertTrue(app.buttons["create-json-backup"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.buttons["about-dailyspend"].isHittable)
+        assertNothingOnTheFold("Chinese")
+        picture("98 Chinese")
+        // The short name leaves the middle of the row empty.
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH '分类预算'")).firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["分类预算"].waitForExistence(timeout: patience))
+        app.buttons["完成"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["分类预算"].waitForNonExistence(timeout: patience))
+        app.buttons["about-dailyspend"].tap()
+        XCTAssertTrue(app.staticTexts["私密记账，公平分账"].waitForExistence(timeout: patience))
+        picture("99 Chinese, About")
+
+        try open(tab: "Settings", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(app.buttons["create-json-backup"].waitForExistence(timeout: patience))
+        assertNothingOnTheFold("Largest text")
+        picture("100 Largest text")
+        let about = app.buttons["about-dailyspend"]
+        for _ in 0..<12 where !about.isHittable { app.collectionViews.element(boundBy: 1).swipeUp() }
+        XCTAssertTrue(about.isHittable)
+        picture("101 Largest text, the end")
+    }
+
+    @MainActor
+    func testReplacingOnTwoPagesNeedsASafetyBackup() throws {
+        try open(tab: "Settings")
+        try RestoreSteps(app: app, patience: patience).check()
+    }
+
+    /// Large text has the room of a page for the words, and dark mode the same
+    /// picture.
+    @MainActor
+    func testTheTourInOtherLooks() throws {
+        try open(tab: "Home")
+        let middle = app.windows.firstMatch.frame.midX
+        app.launchArguments += ["-show-whats-new", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        let next = app.buttons["whats-new-continue"]
+        XCTAssertTrue(app.buttons["whats-new-back-up"].waitForExistence(timeout: patience))
+        Thread.sleep(forTimeInterval: 2.6)
+        XCTAssertGreaterThan(app.buttons["whats-new-back-up"].frame.minX, middle)
+        picture("114 Tour, largest text")
+        app.buttons["whats-new-not-now"].tap()
+        XCTAssertTrue(app.staticTexts["Scan a receipt"].waitForExistence(timeout: patience))
+        XCTAssertTrue(next.isHittable)
+        Thread.sleep(forTimeInterval: 3)
+        picture("115 Tour, largest text, a feature")
+        app.launchArguments = Array(app.launchArguments.dropLast(2))
+        XCUIDevice.shared.appearance = .dark
+        defer { XCUIDevice.shared.appearance = .light }
+        app.launch()
+        XCTAssertTrue(app.buttons["whats-new-back-up"].waitForExistence(timeout: patience))
+        Thread.sleep(forTimeInterval: 2.6)
+        picture("116 Tour, dark")
+        app.buttons["whats-new-skip"].tap()
+        app.buttons["Settings"].firstMatch.tap()
+        let limits = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Category Limits'")).firstMatch
+        XCTAssertTrue(limits.waitForExistence(timeout: patience))
+        picture("117 Settings, dark")
+        limits.tap()
+        XCTAssertTrue(app.buttons["Done"].firstMatch.waitForExistence(timeout: patience))
+        picture("118 Category limits, dark")
+    }
+
+    /// Nothing of either page is left when DailySpend is locked.
+    @MainActor
+    func testAppLockHidesBothPages() throws {
+        try open(tab: "Settings", ["-isAppLockEnabled", "NO"])
+        XCTAssertTrue(app.buttons["create-json-backup"].waitForExistence(timeout: patience))
+        app.launchArguments = app.launchArguments.dropLast() + ["YES"]
+        app.launch()
+        // iOS decides how it asks, and may cover our own words. What must not
+        // be there is the same either way.
+        Thread.sleep(forTimeInterval: 4)
+        XCTAssertEqual(app.state, .runningForeground)
+        for hidden in ["Add expense", "Export expenses"] { XCTAssertFalse(app.buttons[hidden].exists, hidden) }
+        XCTAssertFalse(app.staticTexts["Recent Transactions"].exists)
+        picture("109 Locked")
+    }
+
+    /// The picture on one page, the words and the buttons on the other.
+    @MainActor
+    func testTheTourOnTwoPages() throws {
+        try open(tab: "Home")
+        let middle = app.windows.firstMatch.frame.midX
+        app.launchArguments += ["-show-whats-new"]
+        app.launch()
+        let backUp = app.buttons["whats-new-back-up"], next = app.buttons["whats-new-continue"], title = app.staticTexts.matching(identifier: "whats-new-title").firstMatch
+        XCTAssertTrue(backUp.waitForExistence(timeout: patience))
+        XCTAssertGreaterThan(backUp.frame.minX, middle)
+        XCTAssertGreaterThan(title.frame.minX, middle)
+        XCTAssertTrue(app.buttons["whats-new-skip"].isHittable)
+        assertNothingOnTheFold("The backup")
+        Thread.sleep(forTimeInterval: 2.6)
+        picture("102 Tour, backup")
+        backUp.tap()
+        XCTAssertTrue(app.navigationBars["Encrypt Backup"].waitForExistence(timeout: patience))
+        XCTAssertGreaterThan(app.secureTextFields.firstMatch.frame.minX, middle)
+        picture("103 Tour, passphrase")
+        app.buttons["Cancel"].firstMatch.tap()
+        app.buttons["whats-new-not-now"].tap()
+        for (page, words) in ["Scan a receipt", "Split a bill from the receipt", "Add in plain words", "Siri, Shortcuts, and Controls", "Your month at a glance"].enumerated() {
+            XCTAssertTrue(app.staticTexts[words].waitForExistence(timeout: patience))
+            Thread.sleep(forTimeInterval: 3)
+            assertNothingOnTheFold(words)
+            picture("\(104 + page) \(words)")
+            next.tap()
+        }
+        XCTAssertTrue(app.buttons["home-scan-receipt"].firstMatch.waitForExistence(timeout: patience))
+        XCTAssertFalse(app.otherElements["whats-new"].exists)
+    }
+
     // MARK: - Split Bill on a table
 
     // MARK: - The outer screen
@@ -894,6 +1100,45 @@ final class DuoUITests: XCTestCase {
         picture("113 Outer screen, larger text, keypad away")
     }
 
+    /// Settings is the list it always was. Its forms have the whole screen, and
+    /// their buttons stay in sight.
+    @MainActor
+    func testSettingsOnTheOuterScreen() throws {
+        try openClosed()
+        app.buttons["Settings"].firstMatch.tap()
+        let limits = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Category Limits'")).firstMatch, backup = app.buttons["create-json-backup"], about = app.buttons["about-dailyspend"]
+        XCTAssertTrue(limits.waitForExistence(timeout: patience))
+        picture("110 Closed, Settings")
+        limits.tap()
+        let done = app.buttons["Done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: patience))
+        picture("111 Closed, category limits")
+        app.collectionViews.element(boundBy: app.collectionViews.count - 1).swipeUp()
+        XCTAssertTrue(done.isHittable)
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: patience))
+        for _ in 0..<6 where !backup.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        backup.tap()
+        let first = app.secureTextFields.firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: patience))
+        first.tap()
+        first.typeText("correct horse")
+        XCTAssertTrue(app.buttons["Cancel"].firstMatch.isHittable)
+        picture("112 Closed, passphrase")
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(first.waitForNonExistence(timeout: patience))
+        for _ in 0..<6 where !about.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        about.tap()
+        XCTAssertTrue(app.staticTexts["Private spending. Fair splitting."].waitForExistence(timeout: patience))
+        picture("113 Closed, About")
+    }
+
+    @MainActor
+    func testReplacingOnTheOuterScreenNeedsASafetyBackup() throws {
+        try openClosed()
+        try RestoreSteps(app: app, patience: patience).check()
+    }
+
     /// The phone stands like a small laptop: upright, and partly open.
     @MainActor
     private func openPropped(_ extra: [String] = []) throws {
@@ -1003,5 +1248,38 @@ final class DuoUITests: XCTestCase {
         XCTAssertTrue(app.buttons["split-row-items"].waitForExistence(timeout: patience))
         app.buttons["split-row-items"].tap()
         XCTAssertEqual(app.buttons.matching(identifier: "split-row-item").count, 3)
+    }
+
+    /// Settings is one list there, as on every iPhone. The tour's picture faces
+    /// the person, and its buttons are under the hand.
+    @MainActor
+    func testSettingsAndTheTourOnATable() throws {
+        try openPropped()
+        let middle = app.windows.firstMatch.frame.midY
+        app.buttons["Settings"].firstMatch.tap()
+        let limits = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Category Limits'")).firstMatch
+        XCTAssertTrue(limits.waitForExistence(timeout: patience))
+        XCTAssertEqual(app.collectionViews.count, 1)
+        XCTAssertTrue(app.buttons["create-json-backup"].waitForExistence(timeout: patience))
+        picture("119 Table, Settings")
+        limits.tap()
+        XCTAssertTrue(app.buttons["Done"].firstMatch.waitForExistence(timeout: patience))
+        picture("120 Table, category limits")
+        app.buttons["Done"].firstMatch.tap()
+
+        app.launchArguments += ["-show-whats-new"]
+        app.launch()
+        let backUp = app.buttons["whats-new-back-up"], next = app.buttons["whats-new-continue"]
+        XCTAssertTrue(backUp.waitForExistence(timeout: patience))
+        XCTAssertGreaterThan(app.buttons["whats-new-skip"].frame.minY, middle)
+        assertNothingOnTheHinge("The tour")
+        Thread.sleep(forTimeInterval: 2.6)
+        picture("121 Table, the tour")
+        app.buttons["whats-new-not-now"].tap()
+        XCTAssertTrue(app.staticTexts["Scan a receipt"].waitForExistence(timeout: patience))
+        XCTAssertTrue(next.isHittable)
+        Thread.sleep(forTimeInterval: 3)
+        assertNothingOnTheHinge("A feature")
+        picture("122 Table, a feature")
     }
 }

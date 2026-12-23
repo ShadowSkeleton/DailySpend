@@ -8,6 +8,8 @@ import LocalAuthentication
 // MARK: - Settings View
 struct SettingsView: View {
     var themeColor: Color
+    @State private var path: [SettingsLink] = []
+    @Environment(\.devicePosture) private var posture
     
     // 全局设置
     @AppStorage("isBudgetEnabled") private var isBudgetEnabled = false
@@ -100,8 +102,9 @@ struct SettingsView: View {
         return base + safetyNote + legacyNote
     }
     
-    var body: some View {
-        Form {
+    /// The first page of two.
+    @ViewBuilder
+    private var budgetSections: some View {
             // MARK: - iCloud Section
             Section {
                 HStack(spacing: 16) {
@@ -206,8 +209,13 @@ struct SettingsView: View {
                             }
                             Image(systemName: "chevron.right").font(.caption).fontWeight(.bold).foregroundStyle(Color(uiColor: .tertiaryLabel))
                         }
+                        // The empty middle of the row, too.
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    // Beside its page, the list shows what is open.
+                    .listRowBackground(showCategoryBudgetSheet && posture == .openFlat
+                        ? Color(uiColor: .secondarySystemGroupedBackground).overlay { themeColor.opacity(0.12) } : nil)
                     
                     Toggle(L10n.dailyNotification, isOn: $dailyNotify)
                         .tint(themeColor)
@@ -235,7 +243,11 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+    }
 
+    /// The second page of two.
+    @ViewBuilder
+    private var dataSections: some View {
             // MARK: - Data Management
             Section(header: Text(L10n.dataManagement)) {
                 Button(action: requestEncryptedBackup) {
@@ -299,9 +311,7 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("whats-new-replay")
 
-                NavigationLink {
-                    AboutView(themeColor: themeColor)
-                } label: {
+                NavigationLink(value: SettingsLink.about) {
                     Label {
                         Text(L10n.isZh ? "关于 DailySpend" : "About DailySpend")
                             .foregroundStyle(.primary)
@@ -316,24 +326,25 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("about-dailyspend")
             }
+    }
+
+    var body: some View {
+        SettingsPages(path: $path, themeColor: themeColor, onAppear: prepare, onDisappear: normalizeBudgetSettings) {
+            budgetSections
+        } second: {
+            dataSections
         }
-        .navigationTitle(L10n.settings)
-        .toolbarBackground(Color(uiColor: .systemGroupedBackground), for: .navigationBar)
-        .keyboardDismissInNavigationBar()
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: isInputFocused) { wasFocused, isFocused in
             if wasFocused && !isFocused { normalizeBudgetSettings() }
         }
-        .onAppear {
-            if notifyTime == 0 { var components = Calendar.current.dateComponents([.year, .month, .day], from: Date()); components.hour = 10; components.minute = 0; let defaultTime = Calendar.current.date(from: components) ?? Date(); timeDate = defaultTime; notifyTime = defaultTime.timeIntervalSince1970 } else { timeDate = Date(timeIntervalSince1970: notifyTime) }
-            checkiCloudStatus()
-            receiptStatus = .current
-        }
-        .onDisappear { normalizeBudgetSettings() }
         .onReceive(NotificationCenter.default.publisher(for: .CKAccountChanged)) { _ in
             checkiCloudStatus()
         }
-        .sheet(isPresented: $showCategoryBudgetSheet) { CategoryBudgetSettingView(themeColor: themeColor) }
+        .sheet(isPresented: $showCategoryBudgetSheet) {
+            CategoryBudgetSettingView(themeColor: themeColor)
+                .modifier(SecondPagePresentation(isOpaque: true))
+        }
         .fullScreenCover(isPresented: $showWhatsNew) {
             WhatsNewTour(kind: .replay, themeColor: themeColor) { showWhatsNew = false }
         }
@@ -352,6 +363,7 @@ struct SettingsView: View {
             ) { passphrase in
                 prepareEncryptedBackup(passphrase: passphrase)
             }
+            .modifier(SecondPagePresentation(leavesFirstPageUsable: false))
         }
         .sheet(isPresented: $showRestorePassphraseSheet) {
             BackupPassphraseSheet(
@@ -363,6 +375,7 @@ struct SettingsView: View {
             ) { passphrase in
                 unlockImportedBackup(with: passphrase)
             }
+            .modifier(SecondPagePresentation(leavesFirstPageUsable: false))
         }
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.json]) { result in
             switch result {
@@ -408,6 +421,12 @@ struct SettingsView: View {
         .alert(L10n.errorTitle, isPresented: $showErrorAlert) { Button(L10n.ok) { } } message: { Text(errorMessage) }
     }
     
+    private func prepare() {
+        if notifyTime == 0 { var components = Calendar.current.dateComponents([.year, .month, .day], from: Date()); components.hour = 10; components.minute = 0; let defaultTime = Calendar.current.date(from: components) ?? Date(); timeDate = defaultTime; notifyTime = defaultTime.timeIntervalSince1970 } else { timeDate = Date(timeIntervalSince1970: notifyTime) }
+        checkiCloudStatus()
+        receiptStatus = .current
+    }
+
     private func checkiCloudStatus() {
         // UI tests intentionally run without CloudKit entitlements and an
         // in-memory store. Constructing CKContainer in that environment traps
@@ -761,6 +780,7 @@ struct BackupPassphraseSheet: View {
                     .disabled(!isReady)
                 }
             }
+            .modifier(FixedFormBar())
         }
     }
 }
@@ -824,9 +844,7 @@ struct AboutView: View {
                 featureRow("icloud", title: L10n.isZh ? "数据由您掌控" : "Your data, your control",
                            detail: L10n.isZh ? "私有 iCloud 同步，以及由密码保护的备份。" : "Private iCloud sync and passphrase-protected backups.")
 
-                NavigationLink {
-                    InAppPrivacyPolicyView()
-                } label: {
+                NavigationLink(value: SettingsLink.privacyPolicy) {
                     Label(L10n.isZh ? "隐私政策" : "Privacy Policy", systemImage: "hand.raised")
                 }
                 .accessibilityIdentifier("privacy-policy")
@@ -889,7 +907,7 @@ struct AboutView: View {
     }
 }
 
-private struct InAppPrivacyPolicyView: View {
+struct InAppPrivacyPolicyView: View {
     private var privacyContactURL: URL? {
         URL(string: "mailto:jacksonfeng0130@yahoo.com?subject=DailySpend%20Privacy")
     }
@@ -984,6 +1002,7 @@ struct CategoryBudgetSettingView: View {
                     .fontWeight(.bold).tint(themeColor)
                 }
             }
+            .modifier(FixedFormBar())
         }
     }
 }

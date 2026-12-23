@@ -126,6 +126,8 @@ struct SecondPagePresentation: ViewModifier {
     /// Off where a tap on the first page would close the form, or change what
     /// it was filled with.
     var leavesFirstPageUsable = true
+    /// For a list, which would let the page behind it shine through.
+    var isOpaque = false
     @Environment(\.devicePosture) private var posture
     @Environment(\.deviceFold) private var fold
     @Environment(\.outerScreen) private var outerScreen
@@ -144,6 +146,7 @@ struct SecondPagePresentation: ViewModifier {
         if DuoFeatures.twoPages, #available(iOS 27.1, *) {
             let isPage = posture == .openFlat
             content
+                .modifier(OpaquePresentation(isOn: isOpaque))
                 .presentationSizing(SecondPageSizing(page: isPage ? fold.map(Self.size(beside:)) : nil, turns: turns))
                 .presentationPlacement(isPage ? .trailing : .automatic)
                 .presentationDetents([.large])
@@ -159,6 +162,19 @@ struct SecondPagePresentation: ViewModifier {
         #else
         content
         #endif
+    }
+}
+
+/// `isOn` never changes while the sheet is open.
+private struct OpaquePresentation: ViewModifier {
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        if isOn {
+            content.presentationBackground(Color(uiColor: .systemGroupedBackground))
+        } else {
+            content
+        }
     }
 }
 

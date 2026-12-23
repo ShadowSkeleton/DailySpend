@@ -29,6 +29,11 @@ enum WhatsNew {
         case welcome
         /// Opened again from Settings: the new features only.
         case replay
+
+        var expenseCount: Int {
+            if case .upgrade(let count) = self { return count }
+            return 0
+        }
     }
 
     enum Page: Hashable {
@@ -85,6 +90,7 @@ struct WhatsNewTour: View {
     let onFinish: () -> Void
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.devicePosture) private var posture
     @AppStorage("isBudgetEnabled") private var isBudgetEnabled = false
     @AppStorage("budgetAmount") private var budgetAmount = 0.0
     @AppStorage("alertThreshold") private var alertThreshold = 100.0
@@ -104,6 +110,54 @@ struct WhatsNewTour: View {
     private var offersBackup: Bool { page == .backup && backup != .saved }
 
     var body: some View {
+        ZStack {
+            if posture == .compact {
+                steps
+            } else {
+                // The picture has a page of its own.
+                FoldAwarePanes {
+                    TourPicturePage(page: page, kind: kind, themeColor: themeColor, backup: backup)
+                } secondary: {
+                    // Skip is as far down as the time beside it.
+                    steps.padding(.top, 14)
+                }
+            }
+        }
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        .interactiveDismissDisabled()
+        // Keep each control's own identifier; the tour only groups them.
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("whats-new")
+        .sheet(isPresented: $showPassphrase) {
+            BackupPassphraseSheet(
+                title: L10n.isZh ? "加密备份" : "Encrypt Backup",
+                message: L10n.isZh
+                    ? "创建一个至少 12 个字符的密码。DailySpend 无法保存或找回这个密码。"
+                    : "Create a passphrase with at least 12 characters. DailySpend never stores or recovers it.",
+                requiresConfirmation: true,
+                onSubmit: prepareBackup
+            )
+            .modifier(SecondPagePresentation(leavesFirstPageUsable: false))
+        }
+        .fileExporter(
+            isPresented: $showExporter,
+            document: backupDocument,
+            contentType: .json,
+            defaultFilename: backupFilename
+        ) { result in
+            switch result {
+            case .success:
+                withAnimation(.smooth) { backup = .saved }
+            case .failure(let error):
+                // Closing Files without saving is a choice, not a failure.
+                if (error as? CocoaError)?.code != .userCancelled {
+                    backup = .failed(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private var steps: some View {
         VStack(spacing: 0) {
             HStack {
                 Spacer()
@@ -164,37 +218,6 @@ struct WhatsNewTour: View {
             .frame(maxWidth: 480)
             .padding(.horizontal, 24)
             .padding(.bottom, 12)
-        }
-        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
-        .interactiveDismissDisabled()
-        // Keep each control's own identifier; the tour only groups them.
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("whats-new")
-        .sheet(isPresented: $showPassphrase) {
-            BackupPassphraseSheet(
-                title: L10n.isZh ? "加密备份" : "Encrypt Backup",
-                message: L10n.isZh
-                    ? "创建一个至少 12 个字符的密码。DailySpend 无法保存或找回这个密码。"
-                    : "Create a passphrase with at least 12 characters. DailySpend never stores or recovers it.",
-                requiresConfirmation: true,
-                onSubmit: prepareBackup
-            )
-        }
-        .fileExporter(
-            isPresented: $showExporter,
-            document: backupDocument,
-            contentType: .json,
-            defaultFilename: backupFilename
-        ) { result in
-            switch result {
-            case .success:
-                withAnimation(.smooth) { backup = .saved }
-            case .failure(let error):
-                // Closing Files without saving is a choice, not a failure.
-                if (error as? CocoaError)?.code != .userCancelled {
-                    backup = .failed(error.localizedDescription)
-                }
-            }
         }
     }
 
@@ -289,6 +312,7 @@ private struct TourPageView: View {
     let backup: BackupProgress
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.devicePosture) private var posture
 
     var body: some View {
         // Centered when it fits. Short screens, such as an iPhone on its
@@ -306,8 +330,8 @@ private struct TourPageView: View {
         VStack(spacing: 26 * pictureScale) {
             // The pictures are decorative; at the largest text sizes the
             // words need the room.
-            if !typeSize.isAccessibilitySize {
-                illustration
+            if !typeSize.isAccessibilitySize, posture == .compact {
+                TourPicture(page: page, kind: kind, isActive: isActive, themeColor: themeColor, backup: backup)
                     .frame(maxWidth: 360)
                     .frame(height: 300)
                     .scaleEffect(pictureScale)
@@ -354,31 +378,6 @@ private struct TourPageView: View {
 
     private var showsNewBadge: Bool {
         kind != .welcome && page != .backup
-    }
-
-    @ViewBuilder
-    private var illustration: some View {
-        switch page {
-        case .backup:
-            BackupScene(count: expenseCount, isSaved: backup == .saved, isActive: isActive, themeColor: themeColor)
-        case .welcome:
-            WelcomeScene(isActive: isActive, themeColor: themeColor)
-        case .scan:
-            ScanScene(isActive: isActive, themeColor: themeColor)
-        case .split:
-            SplitScene(isActive: isActive, themeColor: themeColor)
-        case .quickAdd:
-            QuickAddScene(isActive: isActive, themeColor: themeColor)
-        case .siri:
-            SiriScene(isActive: isActive, themeColor: themeColor)
-        case .insights:
-            InsightsScene(isActive: isActive, themeColor: themeColor)
-        }
-    }
-
-    private var expenseCount: Int {
-        if case .upgrade(let count) = kind { return count }
-        return 0
     }
 
     private struct Note {
@@ -469,7 +468,7 @@ private struct TourPageView: View {
     }
 
     private var backupTitle: String {
-        let count = expenseCount
+        let count = kind.expenseCount
         if L10n.isZh {
             return count > 0 ? "你的 \(count) 笔账单都在" : "欢迎使用 DailySpend 2.0"
         }
@@ -484,6 +483,68 @@ private struct TourPageView: View {
         L10n.isZh
             ? "开始体验新功能前，建议先把加密备份保存到“文件”App，在 App 之外多留一份完整副本。"
             : "Before you try what's new, save an encrypted backup to Files. It keeps a full copy of your records outside the app."
+    }
+}
+
+private struct TourPicture: View {
+    let page: WhatsNew.Page
+    let kind: WhatsNew.Kind
+    let isActive: Bool
+    let themeColor: Color
+    let backup: BackupProgress
+
+    var body: some View {
+        switch page {
+        case .backup:
+            BackupScene(count: kind.expenseCount, isSaved: backup == .saved, isActive: isActive, themeColor: themeColor)
+        case .welcome:
+            WelcomeScene(isActive: isActive, themeColor: themeColor)
+        case .scan:
+            ScanScene(isActive: isActive, themeColor: themeColor)
+        case .split:
+            SplitScene(isActive: isActive, themeColor: themeColor)
+        case .quickAdd:
+            QuickAddScene(isActive: isActive, themeColor: themeColor)
+        case .siri:
+            SiriScene(isActive: isActive, themeColor: themeColor)
+        case .insights:
+            InsightsScene(isActive: isActive, themeColor: themeColor)
+        }
+    }
+}
+
+/// The picture on a page of its own, a little larger. The page keeps its color
+/// while one picture follows the other.
+private struct TourPicturePage: View {
+    let page: WhatsNew.Page
+    let kind: WhatsNew.Kind
+    let themeColor: Color
+    let backup: BackupProgress
+    @Environment(\.devicePosture) private var posture
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack {
+                StageBackground(themeColor: themeColor)
+                TourPicture(page: page, kind: kind, isActive: true, themeColor: themeColor, backup: backup)
+                    .environment(\.hasStageBackground, false)
+                    // Drawn for a fixed size. It says nothing the words don't.
+                    .dynamicTypeSize(...DynamicTypeSize.large)
+                    .frame(width: 360, height: 300)
+                    .scaleEffect(min(proxy.size.width / 360, proxy.size.height / 300, 1.3))
+                    // The receipt's result reaches further to the right.
+                    .offset(x: page == .scan ? -18 : 0)
+                    .id(page)
+                    .transition(.opacity)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+        .animation(.smooth, value: page)
+        .padding([.horizontal, .bottom], 24)
+        .padding(.top, posture == .openFlat ? 24 : 8)
+        // Standing on a table, the time is in its corner.
+        .ignoresSafeArea(.container, edges: posture == .openFlat ? .vertical : [])
+        .accessibilityHidden(true)
     }
 }
 
@@ -524,18 +585,32 @@ private struct Stepped<Content: View>: View {
 private struct Stage<Content: View>: View {
     let themeColor: Color
     @ViewBuilder let content: Content
+    @Environment(\.hasStageBackground) private var hasBackground
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 32, style: .continuous)
-                .fill(LinearGradient(
-                    colors: [themeColor.opacity(0.22), themeColor.opacity(0.06)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ))
+            if hasBackground { StageBackground(themeColor: themeColor) }
             content.padding(22)
         }
     }
+}
+
+private struct StageBackground: View {
+    let themeColor: Color
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 32, style: .continuous)
+            .fill(LinearGradient(
+                colors: [themeColor.opacity(0.22), themeColor.opacity(0.06)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ))
+    }
+}
+
+private extension EnvironmentValues {
+    /// Off where the page behind a picture has the background already.
+    @Entry var hasStageBackground = true
 }
 
 private extension View {

@@ -89,12 +89,7 @@ struct ContentView: View {
             .tag(2)
             
             // 4. 设置
-            NavigationStack {
-                ZStack {
-                    backgroundColor.ignoresSafeArea()
-                    SettingsView(themeColor: themeColor)
-                }
-            }
+            SettingsView(themeColor: themeColor)
             .tabItem { Label(L10n.settings, systemImage: "gearshape.fill") }
             .tag(3)
         }
@@ -107,18 +102,22 @@ struct ContentView: View {
         // whenever DailySpend becomes active.
         .background {
             SceneProtectionWindow(isPresented: scenePhase != .active || (isAppLockEnabled && isLocked)) {
-                if scenePhase != .active {
-                    PrivacyShieldView()
-                } else {
-                    AppLockView(
-                        themeColor: themeColor,
-                        isAuthenticating: isAuthenticating,
-                        errorMessage: unlockErrorMessage,
-                        canDisableAppLock: canDisableAppLock,
-                        unlock: unlockIfNeeded,
-                        disableAppLock: disableAppLock
-                    )
+                Group {
+                    if scenePhase != .active {
+                        PrivacyShieldView()
+                    } else {
+                        AppLockView(
+                            themeColor: themeColor,
+                            isAuthenticating: isAuthenticating,
+                            errorMessage: unlockErrorMessage,
+                            canDisableAppLock: canDisableAppLock,
+                            unlock: unlockIfNeeded,
+                            disableAppLock: disableAppLock
+                        )
+                    }
                 }
+                // A window of its own has to find out for itself.
+                .readsDevicePosture()
             }
         }
         .onAppear {
@@ -318,6 +317,7 @@ private struct PrivacyShieldView: View {
                     .font(.headline)
             }
             .foregroundStyle(.secondary)
+            .modifier(CenteredOnScreen())
         }
         .accessibilityHidden(true)
     }
@@ -371,6 +371,7 @@ private struct AppLockView: View {
                         .font(.footnote)
                 }
             }
+            .modifier(CenteredOnScreen())
         }
     }
 }
