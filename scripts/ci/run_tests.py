@@ -17,6 +17,8 @@ DEBUG_ONLY_UI_TESTS = (
     "testScannedReceiptFillsBothSplitModes",
     "testScanLinkOpensTheScannerForReview",
     "testQuickSplitScansRealReceipts",
+    "testCashReceiptsFillTheAmountDue",
+    "testFillingInReplacesAnAmountStillBeingTyped",
     "testWhatsNewOffersABackupAfterAnUpdate",
     "testWhatsNewInChinese",
 )
@@ -35,12 +37,16 @@ def simulator_profile(runtimes: list[dict], major: int) -> tuple[dict, dict]:
     ]
     if not available:
         raise RuntimeError(f"No installed, available iOS {major} runtime; no runtime is downloaded automatically.")
-    runtime = max(available, key=lambda value: tuple(int(part) for part in value["version"].split(".")))
-    phones = [device for device in runtime.get("supportedDeviceTypes", []) if device.get("productFamily") == "iPhone"]
+    available.sort(key=lambda value: tuple(int(part) for part in value["version"].split(".")), reverse=True)
+    phones = [
+        (runtime, device) for runtime in available
+        for device in runtime.get("supportedDeviceTypes", []) if device.get("productFamily") == "iPhone"
+    ]
     if not phones:
         raise RuntimeError("Runtime has no supported iPhone device type.")
-    device = next((phone for phone in phones if phone["name"] == "iPhone 17e"), phones[0])
-    return runtime, device
+    # The newest runtime can be for one device only, as iOS 27.1 is for iPhone
+    # Duo. The suite expects a regular iPhone, so the newest runtime with one wins.
+    return next((pair for pair in phones if pair[1]["name"] == "iPhone 17e"), phones[0])
 
 
 def main() -> int:

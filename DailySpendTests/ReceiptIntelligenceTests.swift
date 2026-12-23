@@ -843,7 +843,9 @@ final class ReceiptIntelligenceTests: XCTestCase {
             "10-group-dinner-service-charge": 9389, "11-faded-deli": 2229,
             // Real photos of printed sample receipts, provided for testing.
             "13-photo-hudson-lantern-bistro": 26239, "14-photo-east-village-noodle-house": 12069,
-            "15-photo-brooklyn-harbor-grill": 19925, "16-restaurant-tip-after-tax": 4410
+            "15-photo-brooklyn-harbor-grill": 19925, "16-restaurant-tip-after-tax": 4410,
+            // Paid in cash: the total, never the cash handed over.
+            "17-chinese-cash-change": 11060, "18-deli-cash-change": 1851, "19-cafe-exact-cash": 844
         ]
         var report: [String] = []
         for name in (expectedTotals.keys.sorted() + ["12-not-a-receipt"]) {

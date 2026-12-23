@@ -288,7 +288,8 @@ nonisolated extension ReceiptDraft {
         draft.total = total.flatMap(Self.positive)
 
         if let date {
-            let latest = calendar.date(byAdding: .day, value: 1, to: now) ?? now
+            // Until the end of tomorrow, at any time of day.
+            let latest = calendar.date(byAdding: .day, value: 2, to: calendar.startOfDay(for: now))?.addingTimeInterval(-1) ?? now
             // Old receipts are fine; a decade-old date is far more likely a misread.
             let earliest = calendar.date(byAdding: .year, value: -10, to: now) ?? now
             draft.date = (earliest...latest).contains(date) ? date : nil
@@ -417,8 +418,9 @@ nonisolated extension ReceiptDraft {
     /// - priced add-on rows ("- add avocado $3.00") join the item above them,
     ///   but only when that makes the items match the printed subtotal.
     /// Items whose names can't be found in the text are kept as read.
-    func grounded(in rows: [String]) -> ReceiptDraft {
+    func grounded(in rows: [String], now: Date = Date()) -> ReceiptDraft {
         var draft = correctingPackSizes(using: rows).groundingTip(in: rows).groundingAmounts(in: rows)
+        draft.date = date.map { Self.groundedDate($0, in: rows, now: now) }
         draft.suggestedTips = draft.consistentSuggestions(Self.suggestedTips(in: rows))
         func isAddOnRow(_ index: Int) -> Bool {
             let text = rows[index].trimmingCharacters(in: .whitespaces)
@@ -491,6 +493,47 @@ nonisolated extension ReceiptDraft {
             if let range = base.range(of: separator) { base = String(base[..<range.lowerBound]) }
         }
         return base.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Some receipts print only a month and day, and the model fills in a year
+    /// of its own. When the rows show the day without any year, the year is
+    /// the one that makes it the most recent past date. In every other case
+    /// the date is kept as read.
+    static func groundedDate(_ date: Date, in rows: [String], now: Date, calendar: Calendar = ReceiptNumberParser.calendar) -> Date {
+        let read = calendar.dateComponents([.year, .month, .day], from: date)
+        guard let year = read.year, let month = read.month, let day = read.day else { return date }
+        func appears(_ pattern: String) -> Bool {
+            rows.contains { $0.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
+        }
+        let names = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+        let anyMonth = "(?:\(names.joined(separator: "|")))[a-z]*\\.?"
+        let yearIsPrinted = appears("(?<!\\d)\(year)(?!\\d)")
+            || appears(#"\d{2,4}\s?年"#)
+            || appears(#"(?<!\d)\d{1,4}\s?([/.-])\s?\d{1,2}\s?\1\s?\d{1,4}(?!\d)"#)
+            || appears("(?<![a-z])\(anyMonth)\\s?\\d{1,2}(?:st|nd|rd|th)?,?\\s?['’]?\\d{2,4}(?![\\d:])")
+            || appears("(?<!\\d)\\d{1,2}[\\s-]?\(anyMonth)[\\s,-]{0,2}['’]?\\d{2,4}(?![\\d:])")
+        guard !yearIsPrinted else { return date }
+
+        let name = "(?<![a-z])\(names[month - 1])[a-z]*\\.?"
+        let days = ["(?<!\\d)0?\(month)\\s?月\\s?0?\(day)(?!\\d)",
+                    "(?<![\\d/-])0?\(month)[/-]0?\(day)(?![\\d/-])",
+                    "(?<![\\d/-])0?\(day)[/-]0?\(month)(?![\\d/-])",
+                    "\(name)\\s?0?\(day)(?!\\d)",
+                    "(?<!\\d)0?\(day)(?:st|nd|rd|th)?[\\s-]?\(name)"]
+        // The year as two digits right after the day: "Nov 28/23", "11/28 '23".
+        let shortYear = String(format: "[\\s|,'’‘/.-]{1,4}%02d(?![\\d:.,%%])", year % 100)
+        guard days.contains(where: appears), !days.contains(where: { appears($0 + shortYear) }) else { return date }
+
+        // Tomorrow is allowed, as for any date: the store can be in a time
+        // zone where it has already begun.
+        let latest = calendar.date(byAdding: .day, value: 2, to: calendar.startOfDay(for: now))?.addingTimeInterval(-1) ?? now
+        let thisYear = calendar.component(.year, from: now)
+        // Eight years back always reaches a February 29.
+        for candidate in stride(from: thisYear + 1, through: thisYear - 8, by: -1) {
+            let text = "\(candidate)-\(month)-\(day)"
+            if let found = ReceiptNumberParser.date(from: text, calendar: calendar), found <= latest { return found }
+        }
+        return date
     }
 
     /// The last amount printed on a row, such as "$28.00", "-1.00", or "12,50 €".
@@ -609,7 +652,8 @@ nonisolated extension ReceiptDraft {
                 && Self.lastAmount(in: rows[$0]) == tip
         }
         let isSuggestion = table.contains { Self.amounts(in: rows[$0]).contains(tip) }
-        guard isTax || isSuggestion else { return self }
+        let isChange = ReceiptCash(rows: rows).isOnlyChange(tip)
+        guard isTax || isSuggestion || isChange else { return self }
 
         var draft = self
         draft.tip = nil
@@ -636,25 +680,46 @@ nonisolated extension ReceiptDraft {
             }
             return pick(found)
         }
+        let cash = ReceiptCash(rows: rows)
         func grounded(_ value: Money?, _ label: Money?) -> Money? {
+            if let value, cash.isOnlyChange(value) { return label }
             guard let value, printed.contains(value) else { return label ?? value }
             return value
         }
 
         var draft = self
+        if let discount, cash.isOnlyChange(discount) { draft.discount = nil }
         draft.subtotal = grounded(subtotal, labeled(subtotalWords, excluding: [], pick: \.last))
         draft.tax = grounded(tax, labeled(["tax", "vat", "gst", "hst", "税"],
                                           excluding: ["total", "合计", "incl", "含税"] , pick: \.last))
         // The largest labeled total: "Total savings" and the like are smaller.
-        draft.total = grounded(total, labeled(["total", "合计", "总计", "amount due", "balance due", "应付", "实付"],
-                                              excluding: subtotalWords + ["saving", "节省", "优惠"], pick: { $0.max() }))
+        let labeledTotal = labeled(["total", "合计", "总计", "amount due", "balance due", "应付", "实付"],
+                                   excluding: subtotalWords + ["saving", "节省", "优惠"], pick: { $0.max() })
+        let isModelsTotal = total.map(printed.contains) ?? false
+        // The model's own items or subtotal lead to its total, with or without
+        // tax on top. Change that was read as a tip or tax doesn't count.
+        func charged(_ value: Money?) -> Money {
+            guard let value, !cash.isOnlyChange(value) else { return .zero }
+            return Money(minorUnits: abs(value.minorUnits))
+        }
+        let itemsSum = items.isEmpty ? nil : items.reduce(Money.zero) { $0 + $1.price }
+        let addsUp = [itemsSum, subtotal].compactMap { $0 }.contains { sum in
+            let beforeTax = sum + charged(tip) - charged(discount)
+            return total == beforeTax || total == beforeTax + charged(tax)
+        }
+        draft.total = isModelsTotal ? total : labeledTotal ?? (addsUp ? total : cash.onlyAmountDue ?? total)
         // A printed total that is exactly subtotal plus tax (and any charged
         // tip) beats one that isn't, wherever the other one came from.
         if let subtotal = draft.subtotal, let tax = draft.tax, draft.discount == nil {
             let expected = subtotal + tax + (draft.tip ?? .zero)
             if draft.total != expected, printed.contains(expected) { draft.total = expected }
         }
-        draft.totalIsPrinted = draft.total.map(printed.contains)
+        // Last, and only when the receipt's own numbers prove it: the total is
+        // the cash handed over or the change, not what was spent.
+        if let total = draft.total, printed.contains(total), !(isModelsTotal && addsUp && total == self.total) {
+            draft.total = cash.spent(insteadOf: total, allowingAdjustments: !isModelsTotal)
+        }
+        draft.totalIsPrinted = draft.total.map { printed.contains($0) || $0 == cash.kept }
         return draft
     }
 
@@ -664,12 +729,16 @@ nonisolated extension ReceiptDraft {
     func recoveringMissedItems(in rows: [String], claimed: Set<Int>) -> ReceiptDraft {
         guard let subtotal, subtotal > itemsTotal else { return self }
         let summaryWords = ["subtotal", "sub total", "小计", "tax", "税", "total", "合计", "tip", "gratuity", "小费",
-                            "discount", "coupon", "saving", "优惠", "折扣", "visa", "card", "cash", "change"]
-        let table = Self.tipTableRows(in: rows)
+                            "discount", "coupon", "saving", "优惠", "折扣", "visa", "card"]
+        // Whole words, so "Cashew Latte" is still an item.
+        let cashWords = #"\b(cash|change)\b"#
+        let notItems = Self.tipTableRows(in: rows).union(rows.indices.filter {
+            rows[$0].range(of: cashWords, options: [.regularExpression, .caseInsensitive]) != nil
+        })
         guard let end = rows.indices.first(where: { Self.amounts(in: rows[$0]).contains(subtotal) }) else { return self }
 
         var recovered: [LineItem] = []
-        for index in (0..<end) where !claimed.contains(index) && !table.contains(index) {
+        for index in (0..<end) where !claimed.contains(index) && !notItems.contains(index) {
             let row = rows[index]
             let trimmed = row.trimmingCharacters(in: .whitespaces)
             let lowered = row.lowercased()
@@ -720,7 +789,8 @@ nonisolated extension ReceiptDraft {
         "gratuity", "change", "cash", "visa", "mastercard", "amex", "debit", "credit", "balance",
         "amount due", "payment", "tender"
     ]
-    private static let cjkSummaryLabels = ["小计", "合计", "总计", "税", "小费", "找零", "现金", "实付", "应付", "支付", "总额"]
+    private static let cjkSummaryLabels = ["小计", "合计", "总计", "税", "小费", "找零", "现金", "实付", "应付", "支付", "总额",
+                                           "应收", "实收", "总金额", "合計", "總計", "現金", "找續", "實付", "應付", "應收", "實收", "總額", "總金額"]
 
     /// True for rows that summarize a receipt rather than describe a purchase.
     static func isSummaryLabel(_ name: String) -> Bool {
@@ -762,8 +832,12 @@ nonisolated enum ReceiptNumberParser {
         return Money(minorUnits: isNegative ? -minorUnits : minorUnits)
     }
 
+    /// Receipts and the model use this calendar whatever the device is set to,
+    /// such as the Buddhist or Japanese one.
+    static var calendar: Calendar { Calendar(identifier: .gregorian) }
+
     /// Reads "YYYY-MM-DD" as a calendar date in the current time zone.
-    static func date(from text: String?, calendar: Calendar = .current) -> Date? {
+    static func date(from text: String?, calendar: Calendar = Self.calendar) -> Date? {
         guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
         let parts = text.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3, (1...12).contains(parts[1]), (1...31).contains(parts[2]) else { return nil }

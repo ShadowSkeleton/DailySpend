@@ -62,6 +62,14 @@ nonisolated enum ReceiptAmountParser {
             if let amountBelowLabel { return amountBelowLabel.amount }
         }
 
+        // Chinese receipts name the total in more ways. These come after every
+        // label above, and the lowest one counts, after any discount.
+        if let named = candidates
+            .filter({ $0.priority >= 0 && $0.amount > 0 && ReceiptCash.namesAmountDue($0.line.text, orReceived: true) })
+            .min(by: { $0.line.boundingBox.minY < $1.line.boundingBox.minY }) {
+            return named.amount
+        }
+
         // Last resort for receipts whose labels were not recognized. Exclude
         // intermediate amounts and prefer the largest price near the bottom.
         let fallbackCandidates = candidates.filter {

@@ -87,6 +87,11 @@ class SimulatorRunnerTests(unittest.TestCase):
         future = dict(self.runtime, version="27.0")
         self.assertEqual(runner.simulator_profile([old, future, self.runtime], 26), (self.runtime, self.phone))
 
+    def test_runtime_for_one_special_device_is_passed_over(self):
+        special = dict(self.runtime, version="26.9", supportedDeviceTypes=[{"name": "iPhone Duo", "productFamily": "iPhone"}])
+        self.assertEqual(runner.simulator_profile([special, self.runtime], 26), (self.runtime, self.phone))
+        self.assertEqual(runner.simulator_profile([special], 26)[1]["name"], "iPhone Duo")
+
     def test_unavailable_runtime_fails(self):
         with self.assertRaises(RuntimeError):
             runner.simulator_profile([dict(self.runtime, isAvailable=False)], 26)

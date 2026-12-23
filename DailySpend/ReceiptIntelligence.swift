@@ -83,46 +83,96 @@ protocol ReceiptReading: Sendable {
     func read(_ pages: [ReceiptPage]) async throws -> ReceiptDraft
 }
 
+/// Stops waiting for work that takes too long. The on-device model can write
+/// without end, and a scan must always finish.
+nonisolated enum ReceiptTimeLimit {
+    struct Exceeded: Error {}
+
+    /// Runs `work` until `deadline`. It returns at the deadline, or as soon as
+    /// the scan is cancelled, even when the work ignores being cancelled.
+    static func run<Value: Sendable>(until deadline: ContinuousClock.Instant,
+                                     _ work: @escaping @Sendable () async throws -> Value) async throws -> Value {
+        let (results, continuation) = AsyncThrowingStream.makeStream(of: Value.self)
+        let worker = Task {
+            do {
+                continuation.yield(try await work())
+                continuation.finish()
+            } catch {
+                continuation.finish(throwing: error)
+            }
+        }
+        let timer = Task {
+            try await Task.sleep(until: deadline, clock: .continuous)
+            continuation.finish(throwing: Exceeded())
+        }
+        defer {
+            worker.cancel()
+            timer.cancel()
+        }
+        for try await value in results { return value }
+        throw CancellationError()
+    }
+}
+
 /// Reads receipts with Vision, then asks Apple's on-device model to structure
 /// the text. Devices without Apple Intelligence keep the earlier behaviour:
 /// Vision plus the deterministic total parser.
 nonisolated struct ReceiptReader: ReceiptReading {
+    /// Structures the rows; nil uses this device's model when it has one.
+    /// Tests pass their own to check what happens when a model fails.
+    var modelReading: (@Sendable (_ rows: [String]) async throws -> ReceiptDraft)?
+
     func read(_ pages: [ReceiptPage]) async throws -> ReceiptDraft {
         let lines = try await Self.recognizeText(in: pages)
         let rows = lines.flatMap(ReceiptTextLayout.rows(from:))
         guard !rows.isEmpty else { throw ReceiptReadingError.noText }
 
-        #if canImport(FoundationModels)
-        if #available(iOS 26.0, *), ReceiptIntelligenceStatus.current == .ready {
+        if let modelReading = modelReading ?? Self.deviceModelReading {
             do {
-                let draft = try await ReceiptModelExtractor().extract(rows: rows)
+                let draft = try await modelReading(rows)
                 #if DEBUG
                 Self.saveDebugLog(rows: rows, draft: draft)
                 #endif
                 if draft.amountToRecord != nil || !draft.items.isEmpty { return draft }
-            } catch is CancellationError {
+            } catch is CancellationError where Task.isCancelled {
                 throw CancellationError()
             } catch {
-                // Guardrails, an unsupported language, or a busy model should
-                // never block scanning. The total parser below still works.
+                // Guardrails, an unsupported language, a busy model, or one
+                // that never finishes should never block scanning. The total
+                // parser below still works.
                 #if DEBUG
                 print("Receipt model fell back to text recognition: \(error)")
                 #endif
             }
         }
-        #endif
 
         try Task.checkCancellation()
-        // The payable total is usually on the last page of a long receipt.
-        // Whole rows keep a "Total" label beside its amount; the original
-        // fragments remain a fallback for unusual layouts.
-        for pageLines in lines.reversed() {
-            if let amount = ReceiptAmountParser.bestAmount(from: ReceiptTextLayout.rowLines(from: pageLines))
-                ?? ReceiptAmountParser.bestAmount(from: pageLines) {
-                return ReceiptDraft(total: Money(amount), source: .textRecognition)
+        guard let total = Self.totalOnly(from: lines) else { throw ReceiptReadingError.nothingFound }
+        return ReceiptDraft(total: Money(total), source: .textRecognition)
+    }
+
+    private static var deviceModelReading: (@Sendable ([String]) async throws -> ReceiptDraft)? {
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *), ReceiptIntelligenceStatus.current == .ready {
+            return { try await ReceiptModelExtractor().extract(rows: $0) }
+        }
+        #endif
+        return nil
+    }
+
+    /// The payable total alone, read without a model. It is usually on the
+    /// last page of a long receipt. Whole rows keep a "Total" label beside its
+    /// amount; the original fragments remain a fallback for unusual layouts.
+    static func totalOnly(from pages: [[ReceiptAmountParser.Line]]) -> Double? {
+        for page in pages.reversed() {
+            let rows = ReceiptTextLayout.rowLines(from: page)
+            guard let amount = ReceiptAmountParser.bestAmount(from: rows) ?? ReceiptAmountParser.bestAmount(from: page) else { continue }
+            // The cash handed over can look just like a total.
+            if let spent = ReceiptCash(rows: rows.map(\.text)).spent(insteadOf: Money(amount), allowingAdjustments: true) {
+                return spent.amount
             }
         }
-        throw ReceiptReadingError.nothingFound
+        return nil
     }
 
     #if DEBUG
@@ -257,14 +307,34 @@ nonisolated struct ReceiptModelExtractor {
     Items are the products, dishes, or services bought. Do not list subtotal, tax, tip, service charge, total, payment, card, cash, change, or loyalty rows as items.
     """
 
+    /// One reading by the model, optionally told what to look at again.
+    /// Tests pass their own; nil asks this device's model.
+    var generate: (@Sendable (_ rows: [String], _ hint: String?) async throws -> ReceiptDraft)?
+    /// Nil uses the limit for the receipt's length.
+    var timeLimit: Duration?
+
+    /// How long the model may take, both reads together. The longest test
+    /// receipts, about 50 rows, need 10 seconds a read on a fast Mac, so long
+    /// receipts get more time for slower devices to finish.
+    static func timeLimit(forRowCount count: Int) -> Duration {
+        .seconds(max(20, count))
+    }
+
     func extract(rows: [String]) async throws -> ReceiptDraft {
-        let first = try await generatedDraft(rows: rows).grounded(in: rows).reconciled()
+        let read = generate ?? { try await ReceiptModelExtractor().generatedDraft(rows: $0, hint: $1) }
+        let deadline = ContinuousClock.now + (timeLimit ?? Self.timeLimit(forRowCount: rows.count))
+        let first = try await ReceiptTimeLimit.run(until: deadline) { try await read(rows, nil) }
+            .grounded(in: rows).reconciled()
         guard first.issueSeverity >= 2 else { return first }
         // A reading that doesn't check out gets one more careful read, told
-        // what went wrong; whichever has fewer problems is kept.
+        // what went wrong; whichever has fewer problems is kept. The first one
+        // stands if the second fails or the time runs out.
         try Task.checkCancellation()
-        guard let second = try? await generatedDraft(rows: rows, hint: Self.hint(for: first))
-            .grounded(in: rows).reconciled() else { return first }
+        let hint = Self.hint(for: first)
+        let second = try? await ReceiptTimeLimit.run(until: deadline) { try await read(rows, hint) }
+            .grounded(in: rows).reconciled()
+        try Task.checkCancellation()
+        guard let second else { return first }
         return second.issueSeverity < first.issueSeverity ? second : first
     }
 
