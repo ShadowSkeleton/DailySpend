@@ -178,3 +178,16 @@ struct TypingThroughFolding<Field: Equatable>: ViewModifier {
             }
     }
 }
+
+/// Save while there is nothing to save. In a form on a page of the open phone,
+/// iOS draws its shape in white on white; this is the gray it has elsewhere.
+struct RestingSaveShape: ViewModifier {
+    let isResting: Bool
+    @Environment(\.devicePosture) private var posture
+
+    func body(content: Content) -> some View {
+        content.background {
+            Capsule().fill(Color(uiColor: .secondarySystemFill)).opacity(isResting && posture == .openFlat ? 1 : 0)
+        }
+    }
+}

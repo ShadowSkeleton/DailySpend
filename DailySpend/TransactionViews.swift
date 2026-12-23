@@ -135,6 +135,7 @@ struct AddExpenseView: View {
                     .tint(themeColor)
                     .controlSize(.large)
                     .disabled(!isValidAmount)
+                    .modifier(RestingSaveShape(isResting: !isValidAmount))
                     .padding(.horizontal).padding(.top, 12).padding(.bottom, 8)
                 }.modifier(FormSaveBar(form: outer, background: cardBackground))
             }
@@ -537,6 +538,7 @@ struct EditExpenseView: View {
                     .tint(themeColor)
                     .controlSize(.large)
                     .disabled(!isValidAmount)
+                    .modifier(RestingSaveShape(isResting: !isValidAmount))
                     .padding(.horizontal).padding(.vertical)
                 }.modifier(FormSaveBar(form: outer, background: cardBackground))
             }

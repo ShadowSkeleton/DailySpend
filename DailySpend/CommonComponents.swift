@@ -72,8 +72,8 @@ struct CategoryButton: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     /// "Entertainment" is a little too long beside iPhone Duo's column of
-    /// buttons, and broke into two lines. The largest text still takes two.
-    private var isNarrow: Bool { (posture != .compact || outerScreen != nil) && !typeSize.isAccessibilitySize }
+    /// buttons, and broke into two lines. Large text still takes two.
+    private var isNarrow: Bool { (posture != .compact || outerScreen != nil) && typeSize < .xxLarge }
     
     var body: some View {
         Button(action: { action(); UISelectionFeedbackGenerator().selectionChanged() }) {
@@ -84,7 +84,7 @@ struct CategoryButton: View {
                 }
                 Text(L10n.categoryName(item.name)).font(.caption).fontWeight(.medium).foregroundStyle(isSelected ? item.color : .secondary)
                     .lineLimit(isNarrow ? 1 : nil)
-                    .minimumScaleFactor(isNarrow ? 0.7 : 1)
+                    .minimumScaleFactor(isNarrow ? 0.8 : 1)
             }
         }
         .buttonStyle(.plain)
