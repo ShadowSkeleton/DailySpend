@@ -477,6 +477,16 @@ final class ReceiptCashAndLimitsTests: XCTestCase {
         XCTAssertEqual(ReceiptDraft.groundedDate(read, in: ["12/28", "Total | 9.00"], now: now), ReceiptNumberParser.date(from: "2026-12-28"))
     }
 
+    /// When the closer look takes too long, the rows are used as recognized.
+    func testACloserLookThatTakesTooLongIsSkipped() async throws {
+        let pages = try await ReceiptReader.recognize([try testReceipt("23-barbecue-quantity-column")])
+        let recognized = pages.flatMap { ReceiptItemTable(lines: $0.lines).rows }
+        let skipped = try await ReceiptReader.itemRows(of: pages, within: .zero)
+        XCTAssertEqual(skipped, recognized)
+        let looked = try await ReceiptReader.itemRows(of: pages, within: .seconds(60))
+        XCTAssertEqual(looked.count, recognized.count, "The same rows, with what was missed filled in")
+    }
+
     private func testReceipt(_ name: String) throws -> ReceiptPage {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("docs/test-receipts/\(name).jpg")

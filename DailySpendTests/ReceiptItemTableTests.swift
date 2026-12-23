@@ -362,6 +362,105 @@ final class ReceiptItemTableTests: XCTestCase {
         XCTAssertEqual(tavern.grounded(in: ["Fish Tacos | 20.00", "Subtotal | 20.00", "Tax | 1.78"]).reconciled().total, cents(2178))
     }
 
+    /// The dishes match two rows here, but neither says what was paid.
+    func testTwoRowsThatMatchTheDishesAreNotAPayment() {
+        func read(_ rows: [String], total: Int64, tax: Int64) -> ReceiptDraft {
+            var draft = reading([(String(rows[0].prefix { $0 != "|" }).trimmingCharacters(in: .whitespaces), 1, total > 4000 ? 4500 : 2000)], total: total)
+            draft.tax = cents(tax)
+            return draft.grounded(in: rows).reconciled()
+        }
+        for (first, second) in [("FOOD", "SUBTOTAL"), ("MERCHANDISE", "TAXABLE")] {
+            let lost = read(["Fish Tacos | 20.00", "\(first) | 20.00", "\(second) | 20.00", "TAX | 1.78", "TOTAL"], total: 2178, tax: 178)
+            XCTAssertEqual(lost.total, cents(2178), first)
+            XCTAssertFalse(lost.isVerified, first)
+        }
+        // The model took the total before tax.
+        let early = read(["Burger | 45.00", "FOOD | 45.00", "TOTAL | 45.00", "TAX | 4.00", "GRAND TOTAL | 49.00"], total: 4500, tax: 400)
+        XCTAssertFalse(early.isVerified)
+    }
+
+    /// Tax printed below the total is inside the prices, so it isn't missing
+    /// from the dishes.
+    func testAddOnsKeepTheirPriceWhenTaxIsPrintedBelowTheTotal() {
+        let rows = ["1 Apfelstrudel | 7,40", "+ mit Sahne | 1,75", "2 Schnitzel | 42,00", "+ extra Sauce | 1,50", "TOTAL TTC | 52,65", "MwSt 7% | 3,44"]
+        var draft = reading([("Apfelstrudel", 1, 740), ("Schnitzel", 2, 4200)], total: 5265)
+        draft.tax = cents(344)
+        let checked = draft.grounded(in: rows).reconciled()
+        XCTAssertEqual(checked.items.map(\.price.minorUnits), [915, 4350])
+        XCTAssertEqual(checked.total, cents(5265))
+        // "No tax" isn't tax below the total.
+        var free = reading([("Beef Noodle", 1, 3800), ("Milk Tea", 1, 1900)], subtotal: 5700, total: 5700)
+        free.tax = .zero
+        XCTAssertNil(free.grounded(in: ["Beef Noodle | 38.00", "Milk Tea | 19.00", "合计 | 57.00", "微信支付 | 57.00"]).subtotal)
+    }
+
+    /// The add-on is in the dish's price; what follows still explains the total.
+    func testAnAddOnOnTheLastDishDoesNotHideWhatFollows() {
+        func read(_ last: String, total: Int64) -> ReceiptDraft {
+            reading([("担担面", 1, 1600), ("红油抄手", 2, 3600)], total: total)
+                .grounded(in: ["担担面 | x1 | 16.00", "红油抄手 | x2 | 36.00", "+ 加煎蛋 | 3.00", last, "实付 | \(total / 100).00"]).reconciled()
+        }
+        let reduced = read("满减优惠 | -12.00", total: 4300)
+        XCTAssertEqual(reduced.items.map(\.price.minorUnits), [1600, 3900])
+        XCTAssertEqual(reduced.discount, cents(1200))
+        XCTAssertTrue(reduced.isVerified)
+        let delivered = read("配送费 | 5.00", total: 6000)
+        XCTAssertEqual(delivered.items.map(\.price.minorUnits), [1600, 3900])
+        XCTAssertEqual(delivered.tax, cents(500))
+        XCTAssertTrue(delivered.isVerified)
+        // An add-on and a discount of the same amount don't cancel out.
+        let same = reading([("Ramen", 1, 1500)], total: 1500)
+            .grounded(in: ["1 Ramen | 15.00", "+ Extra Egg | 2.00", "Discount | -2.00", "Total | 15.00"]).reconciled()
+        XCTAssertEqual(same.items.map(\.price.minorUnits), [1700])
+        XCTAssertEqual(same.discount, cents(200))
+    }
+
+    /// "22.12" at the start of 22.12.2026 was read as a price, which made the
+    /// date a dish and every dish under it an add-on.
+    func testADateIsNotAPrice() {
+        XCTAssertEqual(ReceiptDraft.amounts(in: "Rechnung 22.12.2026"), [])
+        XCTAssertEqual(ReceiptDraft.amounts(in: "22.12.26 18:04"), [])
+        XCTAssertEqual(ReceiptDraft.amounts(in: "Summe 1.234,50"), [cents(123450)])
+        let rows = ReceiptItemTable(lines: lines([[(0, "Rechnung 22.12.2026")], [(3, "Pils"), (-1, "4,50")], [(3, "Schnitzel"), (-1, "14,90")],
+                                                  [(0, "Summe"), (-1, "19,40")]])).rows
+        XCTAssertEqual(rows.filter(ReceiptItemTable.isMarkedAddOn), [])
+        XCTAssertEqual(summary(reading([("Pils", 1, 450), ("Schnitzel", 1, 1490)], total: 1940).grounded(in: rows)), ["1 Pils 450", "1 Schnitzel 1490"])
+    }
+
+    func testFeesWithOtherNamesAreFees() {
+        for fee in ["Packaging", "Kitchen Appreciation", "餐盒", "打包盒"] {
+            let rows = ReceiptItemTable(lines: lines([[(0, "Pad Thai"), (-1, "14.00")], [(0, "Spring Rolls"), (-1, "7.00")], [(6, fee), (-1, "1.00")],
+                                                      [(6, "Total"), (-1, "22.00")]])).rows
+            let draft = reading([("Pad Thai", 1, 1400), ("Spring Rolls", 1, 700)], total: 2200).grounded(in: rows).reconciled()
+            XCTAssertEqual(draft.items.map(\.price.minorUnits), [1400, 700], fee)
+            XCTAssertEqual(draft.tax, cents(100), fee)
+        }
+        // 储值 is a prepaid balance, but 储值优惠 is money off for having one,
+        // and 优惠套餐 is a set meal.
+        XCTAssertTrue(ReceiptDraft.isPrepayment("储值卡抵扣 | -50.00"))
+        XCTAssertFalse(ReceiptDraft.isPrepayment("储值优惠 | -5.40"))
+        XCTAssertFalse(ReceiptDraft.isCharge("优惠套餐 | 38.00"))
+        XCTAssertTrue(ReceiptDraft.isCharge("会员优惠 | 5.00"))
+    }
+
+    /// "23 Pad Thai" is dish 23, not 23 portions, and then "5" isn't five.
+    func testMenuNumbersAreNotQuantities() {
+        let rows = ["23 Pad Thai | 14.00", "5 Green Curry | 15.00", "Total | 29.00"]
+        XCTAssertEqual(summary(reading([("Pad Thai", 1, 1400), ("Green Curry", 1, 1500)], total: 2900).grounded(in: rows)),
+                       ["1 Pad Thai 1400", "1 Green Curry 1500"])
+        // Six for 15.00 are 2.50 each, and three may be an offer.
+        XCTAssertEqual(summary(reading([("Oysters", 1, 1500), ("Tacos", 1, 1000)], total: 2500).grounded(in: ["6 Oysters | 15.00", "3 Tacos | 10.00", "Total | 25.00"])),
+                       ["6 Oysters 1500", "3 Tacos 1000"])
+    }
+
+    func testTheModelsQuantityIsKeptWhenTheRowShowsIt() {
+        XCTAssertEqual(summary(reading([("Margherita", 1, 950), ("Cola", 2, 600), ("Garlic Bread", 4, 1400)], total: 2950)
+            .grounded(in: ["01 Margherita | 9.50", "02 Cola | 6.00", "04 Garlic Bread | 14.00", "Total | 29.50"])),
+                       ["1 Margherita 950", "2 Cola 600", "4 Garlic Bread 1400"])
+        XCTAssertEqual(summary(reading([("Bagel", 3, 285), ("Coffee", 1, 250)], total: 535)
+            .grounded(in: ["Bagel 0.95 | 2.85", "Coffee | 2.50", "Total | 5.35"])), ["3 Bagel 285", "1 Coffee 250"])
+    }
+
     /// Fees and money off belong to the whole bill, however far to the right
     /// they are printed. They were added to the last dish.
     func testFeesSetToTheRightAreNotAddOns() {
