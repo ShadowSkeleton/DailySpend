@@ -578,6 +578,20 @@ struct ExpenseAmountField: View {
     @Binding var amount: Double?
     var isFocused: FocusState<Bool>.Binding
     let themeColor: Color
+    @State private var room: CGFloat?
+
+    /// 64, or as much smaller as a long amount needs to stay on the card.
+    static func size(of digits: String, symbol: String, in room: CGFloat?) -> CGFloat {
+        guard let room else { return 64 }
+        func width(_ text: String, _ size: CGFloat, _ weight: UIFont.Weight) -> CGFloat {
+            let font = UIFont.systemFont(ofSize: size, weight: weight)
+            let rounded = font.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: size) }
+            return (text as NSString).size(withAttributes: [.font: rounded ?? font]).width
+        }
+        // The space between the two, and the cursor.
+        let left = room - width(symbol, 36, .bold) - 2 - 4
+        return min(64, max(16, (64 * left / max(1, width(digits, 64, .heavy))).rounded(.down)))
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 2) {
@@ -586,16 +600,19 @@ struct ExpenseAmountField: View {
                 .foregroundStyle(themeColor)
             // Prefilled and finished amounts always show their cents, like
             // every other amount in the app ("222.20", not "222.2").
-            NumberField("0", value: $amount, minimumFractionDigits: 2)
-                .roundedNumFont(size: 64, weight: .heavy)
-                .keyboardType(.decimalPad)
-                .focused(isFocused)
-                .tint(themeColor)
-                .fixedSize()
-                .accessibilityLabel(L10n.amount)
-                .accessibilityIdentifier("expense-amount")
+            NumberField("0", value: $amount, minimumFractionDigits: 2) { digits in
+                .system(size: Self.size(of: digits, symbol: L10n.currencySymbol, in: room), weight: .heavy, design: .rounded)
+            }
+            .keyboardType(.decimalPad)
+            .focused(isFocused)
+            .tint(themeColor)
+            .fixedSize()
+            .accessibilityLabel(L10n.amount)
+            .accessibilityIdentifier("expense-amount")
         }
-        .frame(maxWidth: .infinity)
+        // No wider than the card, whatever is typed.
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
         .padding(.horizontal, 24)
         .contentShape(Rectangle())
         .onTapGesture { isFocused.wrappedValue = true }

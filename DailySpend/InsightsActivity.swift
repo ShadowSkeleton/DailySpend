@@ -179,6 +179,7 @@ struct MonthDays: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: isCompact ? 6 : 10) {
             ForEach(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], id: \.self) { day in
                 Text(day).font(.caption2).fontWeight(.bold).foregroundStyle(.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.5)
             }
             if let first = days.first {
                 let firstWeekday = Calendar.current.component(.weekday, from: first)
