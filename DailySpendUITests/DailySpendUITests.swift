@@ -201,8 +201,10 @@ final class DailySpendUITests: XCTestCase {
         price.tap()
         price.typeText("6")
 
-        let hideKeyboard = app.navigationBars.buttons["keyboard-dismiss"]
+        let hideKeyboard = app.buttons["keyboard-dismiss"]
         XCTAssertTrue(hideKeyboard.waitForExistence(timeout: patience))
+        // iPhone Duo keeps the bar's buttons in a column at the side.
+        XCTAssertLessThan(hideKeyboard.frame.maxY, app.windows.firstMatch.frame.midY, "In the bar at the top, not over the keyboard")
         XCTAssertFalse(app.buttons["Start a new split"].exists, "The reset button steps aside while typing")
         XCTAssertFalse(app.buttons["split-next-item"].exists)
         attachScreenshot(named: "Split keyboard with navigation bar button")
@@ -534,6 +536,11 @@ final class DailySpendUITests: XCTestCase {
         settingsTab.tap()
 
         XCTAssertTrue(app.buttons["refresh-icloud-status"].waitForExistence(timeout: patience))
+        // On a short screen, such as the one outside of iPhone Duo, the backup
+        // is a little further down.
+        if app.windows.firstMatch.frame.height < 700, !app.buttons["create-json-backup"].exists {
+            app.collectionViews.firstMatch.swipeUp()
+        }
         XCTAssertTrue(app.buttons["create-json-backup"].exists)
 
         // Privacy settings are intentionally placed before backup controls.
@@ -614,13 +621,15 @@ final class DailySpendUITests: XCTestCase {
         sleep(1)
         attachScreenshot(named: "Sample Insights, details")
         app.buttons["Details"].tap()
+        // The buttons below move up while the details fold away.
+        XCTAssertTrue(app.staticTexts["insights-summary-text"].waitForNonExistence(timeout: patience))
+        sleep(1)
 
         // The period buttons drive the graph; the glance stays on this month.
-        let thisMonthTotal = app.descendants(matching: .any)["trend-period-total"].label
+        let total = app.descendants(matching: .any)["trend-period-total"], thisMonthTotal = total.label
         app.buttons["Last Month"].tap()
-        let lastMonthTotal = app.descendants(matching: .any)["trend-period-total"]
-        XCTAssertTrue(lastMonthTotal.waitForExistence(timeout: patience))
-        XCTAssertNotEqual(lastMonthTotal.label, thisMonthTotal)
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND label != %@", thisMonthTotal), object: total)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: patience), .completed, "Last month shows its own total, not \(thisMonthTotal)")
         XCTAssertTrue(headline.label.hasSuffix(" more") || headline.label.hasSuffix(" less"))
         sleep(1)
         attachScreenshot(named: "Sample Insights, last month")
@@ -908,8 +917,12 @@ final class DailySpendUITests: XCTestCase {
         screenshot.name = "Expanded transaction note"
         screenshot.lifetime = .keepAlways
         add(screenshot)
-        for point in [CGVector(dx: 0.92, dy: 0.85), CGVector(dx: 0.15, dy: 0.2),
-                      CGVector(dx: 0.55, dy: 0.5), CGVector(dx: 0.92, dy: 0.85), CGVector(dx: 0.5, dy: 0.5)] {
+        // Closed, iPhone Duo keeps its tabs in a column on the right, over the
+        // end of the row. The card itself ends before it.
+        let window = app.windows.firstMatch.frame, tab = navigationButton(named: "Home").frame
+        let right = 0.92 * (tab.minX > window.midX ? tab.minX / window.width : 1)
+        for point in [CGVector(dx: right, dy: 0.85), CGVector(dx: 0.15, dy: 0.2),
+                      CGVector(dx: 0.55, dy: 0.5), CGVector(dx: right, dy: 0.85), CGVector(dx: 0.5, dy: 0.5)] {
             row.coordinate(withNormalizedOffset: point).tap()
             XCTAssertTrue(app.navigationBars["Edit Expense"].waitForExistence(timeout: patience))
             app.buttons["Cancel"].tap()
