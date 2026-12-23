@@ -621,13 +621,15 @@ final class DailySpendUITests: XCTestCase {
         sleep(1)
         attachScreenshot(named: "Sample Insights, details")
         app.buttons["Details"].tap()
+        // The buttons below move up while the details fold away.
+        XCTAssertTrue(app.staticTexts["insights-summary-text"].waitForNonExistence(timeout: patience))
+        sleep(1)
 
         // The period buttons drive the graph; the glance stays on this month.
-        let thisMonthTotal = app.descendants(matching: .any)["trend-period-total"].label
+        let total = app.descendants(matching: .any)["trend-period-total"], thisMonthTotal = total.label
         app.buttons["Last Month"].tap()
-        let lastMonthTotal = app.descendants(matching: .any)["trend-period-total"]
-        XCTAssertTrue(lastMonthTotal.waitForExistence(timeout: patience))
-        XCTAssertNotEqual(lastMonthTotal.label, thisMonthTotal)
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND label != %@", thisMonthTotal), object: total)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: patience), .completed, "Last month shows its own total, not \(thisMonthTotal)")
         XCTAssertTrue(headline.label.hasSuffix(" more") || headline.label.hasSuffix(" less"))
         sleep(1)
         attachScreenshot(named: "Sample Insights, last month")
