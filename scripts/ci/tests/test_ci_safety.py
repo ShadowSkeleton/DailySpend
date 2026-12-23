@@ -91,6 +91,9 @@ class SimulatorRunnerTests(unittest.TestCase):
         special = dict(self.runtime, version="26.9", supportedDeviceTypes=[{"name": "iPhone Duo", "productFamily": "iPhone"}])
         self.assertEqual(runner.simulator_profile([special, self.runtime], 26), (self.runtime, self.phone))
         self.assertEqual(runner.simulator_profile([special], 26)[1]["name"], "iPhone Duo")
+        self.assertEqual(runner.simulator_profile([special, self.runtime], 26, "iPhone Duo"), (special, special["supportedDeviceTypes"][0]))
+        with self.assertRaises(RuntimeError):
+            runner.simulator_profile([self.runtime], 26, "iPhone Duo")
 
     def test_unavailable_runtime_fails(self):
         with self.assertRaises(RuntimeError):

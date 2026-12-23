@@ -29,7 +29,7 @@ def output(*command: str) -> str:
     return subprocess.check_output(command, text=True).strip()
 
 
-def simulator_profile(runtimes: list[dict], major: int) -> tuple[dict, dict]:
+def simulator_profile(runtimes: list[dict], major: int, name: str | None = None) -> tuple[dict, dict]:
     available = [
         runtime for runtime in runtimes
         if runtime.get("isAvailable")
@@ -45,6 +45,11 @@ def simulator_profile(runtimes: list[dict], major: int) -> tuple[dict, dict]:
     ]
     if not phones:
         raise RuntimeError("Runtime has no supported iPhone device type.")
+    if name:
+        named = next((pair for pair in phones if pair[1]["name"] == name), None)
+        if not named:
+            raise RuntimeError(f"No installed iOS {major} runtime supports {name}.")
+        return named
     # The newest runtime can be for one device only, as iOS 27.1 is for iPhone
     # Duo. The suite expects a regular iPhone, so the newest runtime with one wins.
     return next((pair for pair in phones if pair[1]["name"] == "iPhone 17e"), phones[0])
@@ -56,6 +61,7 @@ def main() -> int:
     parser.add_argument("--xcode-version", required=True, help="Expected exact Xcode version, e.g. 26.6")
     parser.add_argument("--ios-major", required=True, type=int)
     parser.add_argument("--output-dir", required=True, type=Path)
+    parser.add_argument("--device", help='An iPhone by its exact name, e.g. "iPhone Duo"; a regular one by default')
     arguments = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
 
@@ -68,7 +74,7 @@ def main() -> int:
     version = output("xcodebuild", "-version")
     if version.splitlines()[0] != f"Xcode {arguments.xcode_version}":
         raise RuntimeError(f"Expected Xcode {arguments.xcode_version}; got {version.splitlines()[0]}.")
-    runtime, device = simulator_profile(json.loads(output("xcrun", "simctl", "list", "runtimes", "-j"))["runtimes"], arguments.ios_major)
+    runtime, device = simulator_profile(json.loads(output("xcrun", "simctl", "list", "runtimes", "-j"))["runtimes"], arguments.ios_major, arguments.device)
     destination = arguments.output_dir.resolve() / f"{arguments.configuration}-{uuid.uuid4().hex}"
     destination.mkdir(parents=True, exist_ok=False)
     result_bundle = destination / "Tests.xcresult"
