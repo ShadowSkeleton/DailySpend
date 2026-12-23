@@ -1,0 +1,180 @@
+import SwiftUI
+
+/// Switches for the iPhone Duo screens. Both are off in every release until
+/// 2.1 is ready; a Debug build turns them on with a launch argument.
+enum DuoFeatures {
+    /// Two pages while the phone is open.
+    static let twoPages = isOn("-duo-two-pages")
+    /// The animation while it opens.
+    static let openingAnimation = isOn("-duo-opening")
+
+    private static func isOn(_ argument: String) -> Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains(argument)
+        #else
+        false
+        #endif
+    }
+}
+
+// MARK: - Where the phone folds
+
+/// The strip along the fold of an iPhone Duo, in the coordinates of the view
+/// that asked for it.
+nonisolated struct DeviceFold: Equatable {
+    /// 40 points wide on iPhone Duo. Nothing to read or tap belongs here.
+    var frame: CGRect
+    /// Partly open, like a book or a small laptop. False when it lies flat.
+    var isBent: Bool
+
+    /// Whether the fold runs from left to right, with one half above the other.
+    var runsAcross: Bool { frame.width > frame.height }
+    var middle: CGFloat { runsAcross ? frame.midY : frame.midX }
+
+    func moved(by offset: CGPoint) -> DeviceFold {
+        DeviceFold(frame: frame.offsetBy(dx: offset.x, dy: offset.y), isBent: isBent)
+    }
+}
+
+extension GeometryProxy {
+    /// Nil on every other device, while an iPhone Duo is closed, and in the
+    /// first tenth of a second after the app starts.
+    nonisolated var deviceFold: DeviceFold? {
+        #if compiler(>=6.4)
+        if #available(iOS 27.1, *), let region = reservedRegions(kind: .division, options: .includeInactive).first {
+            return DeviceFold(frame: region.frame, isBent: region.isActive)
+        }
+        #endif
+        return nil
+    }
+}
+
+/// How the phone is held, as far as the layout is concerned.
+nonisolated enum DevicePosture: Equatable {
+    /// Any other iPhone or iPad, a closed iPhone Duo, and whatever isn't
+    /// covered below: the layout everyone knows.
+    case compact
+    /// An iPhone Duo standing on a table like a small laptop: one half above
+    /// the other.
+    case tabletop
+    /// Open like a book, flat or not: two pages side by side.
+    case openFlat
+
+    /// Smaller than this, half of the window is no page: an iPhone is at least
+    /// 320 points wide. That also covers an app that shares the open screen.
+    static let smallestPage: CGFloat = 320
+
+    /// `size` and `fold` belong to the same view.
+    init(fold: DeviceFold?, size: CGSize) {
+        guard let fold else { self = .compact; return }
+        let length = fold.runsAcross ? size.height : size.width
+        guard min(fold.middle, length - fold.middle) >= Self.smallestPage else { self = .compact; return }
+        // Open and upright without being bent is one tall page.
+        self = !fold.runsAcross ? .openFlat : fold.isBent ? .tabletop : .compact
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var devicePosture: DevicePosture = .compact
+    /// Where the phone folds, in global coordinates. It changes together with
+    /// the posture, so two pages never meet anywhere else first.
+    @Entry var deviceFold: DeviceFold?
+}
+
+extension View {
+    /// Tells everything inside how the phone is held. Without the switch
+    /// nothing is read, and every device keeps today's layout.
+    @ViewBuilder
+    func readsDevicePosture() -> some View {
+        if DuoFeatures.twoPages {
+            modifier(DevicePostureReader())
+        } else {
+            self
+        }
+    }
+}
+
+private struct DevicePostureReader: ViewModifier {
+    private nonisolated struct Reading: Equatable {
+        var posture = DevicePosture.compact
+        var fold: DeviceFold?
+    }
+
+    @State private var reading = Reading()
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.devicePosture, reading.posture)
+            .environment(\.deviceFold, reading.fold)
+            .onGeometryChange(for: Reading.self) { proxy in
+                // The whole window: the keyboard takes away from the size, and
+                // the page someone is typing on must not go because of it.
+                let insets = proxy.safeAreaInsets, fold = proxy.deviceFold
+                let window = CGSize(width: proxy.size.width + insets.leading + insets.trailing, height: proxy.size.height + insets.top + insets.bottom)
+                return Reading(posture: DevicePosture(fold: fold?.moved(by: CGPoint(x: insets.leading, y: insets.top)), size: window),
+                               fold: fold?.moved(by: proxy.frame(in: .global).origin))
+            } action: { reading = $0 }
+    }
+}
+
+// MARK: - Two pages
+
+/// Two pages that meet at the fold. In the compact layout only the first one
+/// is there. It stays the same view through every change, so folding the phone
+/// never loses what was typed or chosen on it. What the second page holds must
+/// be kept by whoever shows it.
+struct FoldAwarePanes<Primary: View, Secondary: View>: View {
+    @Environment(\.devicePosture) private var posture
+    @Environment(\.deviceFold) private var fold
+    private let primary: Primary
+    private let secondary: Secondary
+
+    init(@ViewBuilder primary: () -> Primary, @ViewBuilder secondary: () -> Secondary) {
+        self.primary = primary()
+        self.secondary = secondary()
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let origin = proxy.frame(in: .global).origin
+            FoldLayout(posture: posture, fold: fold?.moved(by: CGPoint(x: -origin.x, y: -origin.y))) {
+                // VoiceOver reads one page to its end before the other.
+                primary.accessibilityElement(children: .contain)
+                if posture != .compact {
+                    secondary.accessibilityElement(children: .contain)
+                }
+            }
+        }
+    }
+}
+
+/// Gives each page its side of the fold. The two meet in its middle, and the
+/// pages' own margins keep their content off it.
+nonisolated struct FoldLayout: Layout {
+    /// With less than this on one side of the fold, the keyboard has taken the
+    /// rest. The pages then share what is left.
+    static let smallestPart: CGFloat = 160
+
+    var posture: DevicePosture
+    var fold: DeviceFold?
+
+    static func pages(in size: CGSize, posture: DevicePosture, fold: DeviceFold?) -> [CGRect] {
+        guard posture != .compact else { return [CGRect(origin: .zero, size: size)] }
+        let isStacked = posture == .tabletop
+        let length = isStacked ? size.height : size.width
+        // While the phone turns, the fold can still be the one from before.
+        let middle = fold.flatMap { $0.runsAcross == isStacked && min($0.middle, length - $0.middle) >= smallestPart ? $0.middle : nil } ?? length / 2
+        let (first, second) = CGRect(origin: .zero, size: size).divided(atDistance: middle, from: isStacked ? .minYEdge : .minXEdge)
+        return [first, second]
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, page) in zip(subviews, Self.pages(in: bounds.size, posture: posture, fold: fold)) {
+            subview.place(at: CGPoint(x: bounds.minX + page.minX, y: bounds.minY + page.minY), proposal: ProposedViewSize(page.size))
+        }
+    }
+}
