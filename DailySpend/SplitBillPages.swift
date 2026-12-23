@@ -213,11 +213,12 @@ private struct SplitBillPage<Finish: Gesture>: View {
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            // The keyboard makes the page shorter. The whole row someone types
-            // in stays in sight, not only its text.
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
+            // The whole row someone types in stays in sight, not only its text.
+            // Not before the keyboard is up: scrolling while it moves counts as
+            // dragging it away.
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
                 guard focusedField.wrappedValue == .itemName || focusedField.wrappedValue == .itemPrice else { return }
-                list.scrollTo(Self.addRow, anchor: .bottom)
+                withAnimation(.snappy(duration: 0.2)) { list.scrollTo(Self.addRow, anchor: .bottom) }
             }
             .onChange(of: shown) { _, shown in
                 // Next can lead to an item that is out of sight. While someone
