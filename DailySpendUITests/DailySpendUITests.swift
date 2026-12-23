@@ -689,6 +689,54 @@ final class DailySpendUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["-$12.35"].waitForExistence(timeout: 5))
     }
 
+    /// Budgets, prices, taxes, and tips also keep what is typed. 2.0 could
+    /// save the "1,2" left of 1,234.5 as 1.
+    @MainActor
+    func testEveryNumberFieldKeepsWhatIsTyped() throws {
+        /// Types 1234.5, then deletes from the end until 1,2 is left.
+        func check(_ field: XCUIElement, _ name: String) {
+            field.tap()
+            field.typeText("1234.5")
+            XCTAssertEqual(field.value as? String, "1234.5", "\(name): nothing is redrawn while typing")
+            app.buttons["keyboard-dismiss"].tap()
+            waitForValue("1,234.5", of: field, name)
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4))
+            waitForValue("1,2", of: field, name)
+            app.buttons["keyboard-dismiss"].tap()
+            waitForValue("12", of: field, name)
+        }
+
+        navigationButton(named: "Split Bill").tap()
+        app.segmentedControls["split-mode-picker"].buttons["By Item"].tap()
+        let tax = app.textFields["Tax amount"]
+        for _ in 0..<4 where !tax.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        check(tax, "Tax")
+        app.buttons["tip-custom"].tap()
+        app.segmentedControls["custom-tip-type"].buttons.element(boundBy: 1).tap()
+        check(app.textFields["Fixed tip amount"], "Fixed tip")
+        app.segmentedControls["custom-tip-type"].buttons.element(boundBy: 0).tap()
+        let percentage = app.textFields["Tip percentage"]
+        percentage.tap()
+        percentage.typeText("18")
+        app.buttons["keyboard-dismiss"].tap()
+        waitForValue("18", of: percentage, "Tip percentage")
+        attachScreenshot(named: "Number fields in By Item")
+
+        navigationButton(named: "Settings").tap()
+        let budgetSwitch = app.switches.matching(NSPredicate(format: "label CONTAINS[c] 'budget'")).firstMatch
+        for _ in 0..<4 where !budgetSwitch.isHittable { app.swipeUp() }
+        let budget = app.textFields["budget-amount"]
+        if !budget.exists { budgetSwitch.switches.firstMatch.tap() }
+        XCTAssertTrue(budget.waitForExistence(timeout: 3))
+        budget.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+        budget.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8))
+        XCTAssertEqual(budget.value as? String, "0", "Empty, showing its placeholder")
+        check(budget, "Budget")
+        attachScreenshot(named: "Number fields in Settings")
+        budgetSwitch.switches.firstMatch.tap()
+    }
+
     /// With Settings > Number Format set to 1.234,56, looking at an amount in
     /// Edit must not change it.
     @MainActor
@@ -717,6 +765,12 @@ final class DailySpendUITests: XCTestCase {
         waitForAmount("57,50")
         app.buttons["Save"].tap()
         XCTAssertTrue(app.staticTexts[label].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func waitForValue(_ text: String, of field: XCUIElement, _ name: String, line: UInt = #line) {
+        let shows = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [shows], timeout: 5), .completed, "\(name) shows \(field.value ?? "nothing"), not \(text)", line: line)
     }
 
     @MainActor

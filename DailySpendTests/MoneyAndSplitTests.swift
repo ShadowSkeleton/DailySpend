@@ -638,7 +638,7 @@ final class MoneyAndSplitTests: XCTestCase {
     /// New Expense keeps the text as typed and reads the amount from it.
     func testTypedAmountsAreReadAsTyped() {
         let us = Locale(identifier: "en_US"), germany = Locale(identifier: "de_DE")
-        func read(_ text: String, _ locale: Locale) -> Double? { ExpenseAmountField.amount(from: text, locale: locale) }
+        func read(_ text: String, _ locale: Locale) -> Double? { NumberField.number(from: text, locale: locale) }
         // Every step of typing 45.67, then a leading separator.
         for (text, amount) in [("4", 4), ("45", 45), ("45.", 45), ("45.6", 45.6), ("45.67", 45.67), (".5", 0.5)] {
             XCTAssertEqual(read(text, us), amount, text)
@@ -654,13 +654,16 @@ final class MoneyAndSplitTests: XCTestCase {
     }
 
     func testShownAmountsKeepTheirCentsAndReadBackTheSame() {
-        XCTAssertEqual(ExpenseAmountField.text(for: nil), "")
-        XCTAssertEqual(ExpenseAmountField.text(for: 222.2, locale: Locale(identifier: "en_US")), "222.20")
+        XCTAssertEqual(NumberField.text(for: nil), "")
+        for (number, shown) in [(0, "0"), (500, "500"), (8.88, "8.88"), (12.5, "12.5"), (1500, "1,500")] {
+            XCTAssertEqual(NumberField.text(for: number, locale: Locale(identifier: "en_US")), shown, "Budgets, taxes, and tips look as they always did")
+        }
+        XCTAssertEqual(NumberField.text(for: 222.2, minimumFractionDigits: 2, locale: Locale(identifier: "en_US")), "222.20")
         for id in ["en_US", "zh_Hans_CN", "de_DE", "fr_FR", "de_CH", "en_IN", "pt_BR", "ar_EG"] {
             let locale = Locale(identifier: id)
             for amount in [0, 0.05, 4, 12.34, 999.99, 1234.5, 987_654.32] {
-                let shown = ExpenseAmountField.text(for: amount, locale: locale)
-                XCTAssertEqual(ExpenseAmountField.amount(from: shown, locale: locale), amount, "\(id) \(shown)")
+                let shown = NumberField.text(for: amount, minimumFractionDigits: 2, locale: locale)
+                XCTAssertEqual(NumberField.number(from: shown, locale: locale), amount, "\(id) \(shown)")
             }
         }
     }
