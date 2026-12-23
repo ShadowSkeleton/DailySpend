@@ -135,7 +135,7 @@ nonisolated struct ReceiptCash {
             guard let amount = ReceiptDraft.lastAmount(in: rows[index]) else { continue }
             if dueRows.contains(index) {
                 if discounts > .zero, total - discounts == amount { return amount }
-            } else if Self.matches(Self.folded(rows[index]), Self.lowersTotal) {
+            } else if Self.matches(Self.folded(rows[index]), Self.lowersTotal), !ReceiptDraft.isPrepayment(rows[index]) {
                 discounts = discounts + amount.magnitude
             }
         }

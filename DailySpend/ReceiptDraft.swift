@@ -432,6 +432,7 @@ nonisolated extension ReceiptDraft {
         }
 
         let bracketed = Self.quantitiesInBrackets(rows)
+        let numbered = Self.numberedRows(rows)
         var usedRows = Set<Int>()
         var matched: [(item: LineItem, row: Int?)] = []
         for item in draft.items {
@@ -449,7 +450,7 @@ nonisolated extension ReceiptDraft {
                 if let quantity = bracketed[row] {
                     line.quantity = quantity
                     line.name = base.replacing(/\s*\(\d{1,2}\)$/, with: "")
-                } else if let quantity = quantityBelow[row] ?? Self.printedQuantity(of: base, in: rows[row]) {
+                } else if let quantity = quantityBelow[row] ?? (numbered.contains(row) ? nil : Self.printedQuantity(of: base, in: rows[row])) {
                     line.quantity = quantity
                 } else if line.quantity > 1, !Self.printsNumber(line.quantity, in: rows, near: row, except: quantityBelow[row - 2] == nil ? nil : row - 1) {
                     // The model filled a gap, often with the price: "60 x" for
@@ -475,11 +476,12 @@ nonisolated extension ReceiptDraft {
         var currentItem: Int?
         for index in rows.indices {
             if let item = itemForRow[index] {
-                currentItem = item
+                // Money off a dish, listed as an item, has no add-ons.
+                if matched[item].item.price > .zero { currentItem = item }
             } else if let amount = Self.lastAmount(in: rows[index]) {
                 if isAddOnRow(index), let currentItem, amount > .zero {
                     addOns[currentItem, default: .zero] = addOns[currentItem, default: .zero] + amount
-                } else if !isAddOnRow(index), !ReceiptItemTable.describesPrice(rows[index]) {
+                } else if !isAddOnRow(index), amount > .zero, !ReceiptItemTable.describesPrice(rows[index]) {
                     currentItem = nil
                 }
             }
@@ -487,31 +489,50 @@ nonisolated extension ReceiptDraft {
 
         let plain = matched.map(\.item)
         let claimed = Set(matched.compactMap(\.row))
-        guard !addOns.isEmpty else {
-            draft.items = plain
-            return draft.recoveringMissedItems(in: rows, claimed: claimed).droppingInventedSubtotal(in: rows)
+        func finished(_ items: [LineItem]) -> ReceiptDraft {
+            var finished = draft
+            finished.items = items
+            return finished.droppingMisreadItems(except: matched.compactMap { $0.row == nil ? nil : $0.item.name }, in: rows)
+                .recoveringMissedItems(in: rows, claimed: claimed).droppingInventedSubtotal(in: rows)
                 .explainingTotal(in: rows, after: claimed.max())
         }
+        guard !addOns.isEmpty else { return finished(plain) }
         let withAddOns = matched.enumerated().map { index, entry -> LineItem in
             var line = entry.item
             if let extra = addOns[index] { line.price = line.price + extra }
             return line
         }
+        let charged = finished(withAddOns), included = finished(plain)
+        if charged.isVerified != included.isVerified { return charged.isVerified ? charged : included }
         func distance(_ items: [LineItem]) -> Int64 {
             // Chinese receipts often print only the total.
             guard let target = draft.subtotal?.magnitude ?? draft.total.map({ $0 - (draft.tax ?? .zero) - (draft.tip ?? .zero) }) else { return 0 }
             return abs((items.reduce(Money.zero) { $0 + $1.price } - target).minorUnits)
         }
         // Add-ons are charged on most receipts, so they win ties.
-        draft.items = distance(plain) < distance(withAddOns) ? plain : withAddOns
-        return draft.recoveringMissedItems(in: rows, claimed: claimed).droppingInventedSubtotal(in: rows)
-            .explainingTotal(in: rows, after: claimed.max())
+        return distance(plain) < distance(withAddOns) ? included : charged
     }
 
-    /// The quantity in a row such as "2 Stk x 6,49" or "3 @ 1.19", when it
-    /// times the unit price is exactly the amount on the row above.
+    /// Rows that are numbered 1, 2, 3 and so on. The numbers may count lines
+    /// instead of dishes, so the model's reading decides.
+    static func numberedRows(_ rows: [String]) -> Set<Int> {
+        var numbers: [(row: Int, number: Int)] = []
+        for (index, row) in rows.enumerated() where lastAmount(in: row) != nil && row.contains(where: \.isLetter) {
+            if isSummaryLabel(row) { if numbers.isEmpty { continue } else { break } }
+            if ReceiptItemTable.isMarkedAddOn(row) || ReceiptItemTable.describesPrice(row) { continue }
+            guard let match = row.prefixMatch(of: /\s*(\d{1,2})[.)]?(?=[\s|\u{4E00}-\u{9FFF}])/), let number = Int(match.1) else {
+                if numbers.isEmpty { continue } else { break }
+            }
+            numbers.append((index, number))
+        }
+        return numbers.count > 2 && numbers.map(\.number) == Array(1...numbers.count) ? Set(numbers.map(\.row)) : []
+    }
+
+    /// The quantity in a row such as "2 Stk x 6,49", "Qty: 3 x 4.00", or
+    /// "3 @ 1.19", when it times the unit price is exactly the amount on the
+    /// row above.
     static func quantityRow(_ row: String, explaining above: String) -> Int? {
-        guard let match = row.prefixMatch(of: /\s*(\d{1,2})\s*[^\d\s@xX×|]{0,4}\s*[@xX×]\s*[$€£¥]?\s*\d/), let count = Int(match.1), count > 1,
+        guard let match = row.prefixMatch(of: /\s*(?:\+\s)?(?:(?i:qty|quantity|数量|數量)\s*[:：.]?\s*)?(\d{1,2})\s*[^\d\s@xX×|]{0,4}\s*[@xX×]\s*[$€£¥]?\s*\d/), let count = Int(match.1), count > 1,
               let unit = amounts(in: row).first, let amount = lastAmount(in: above), above.contains(where: \.isLetter) else { return nil }
         return ReceiptItemTable.quotient(amount, by: unit) == count ? count : nil
     }
@@ -531,10 +552,12 @@ nonisolated extension ReceiptDraft {
     }
 
     /// Whether `number` is printed by itself, not inside an amount, on an
-    /// item's row or on a row beside it that only explains a price.
+    /// item's row, on a row beside it that only explains a price, or on a
+    /// "Qty 3" row below it.
     static func printsNumber(_ number: Int, in rows: [String], near row: Int, except other: Int? = nil) -> Bool {
         [row - 1, row, row + 1].contains { index in
-            rows.indices.contains(index) && index != other && (index == row || ReceiptItemTable.describesPrice(rows[index]))
+            rows.indices.contains(index) && index != other && (index == row || ReceiptItemTable.describesPrice(rows[index])
+                    || index == row + 1 && rows[index].contains(/^\s*(?:\+\s)?(?i:qty|quantity|数量|數量)\s*[:：.]?\s*\d/))
                 && printsNumber(number, in: rows[index])
         }
     }
@@ -568,6 +591,9 @@ nonisolated extension ReceiptDraft {
         // "Drip Coffee | 3 | 9.75": a number with a column of its own.
         if amounts.count == 1, let match = after.wholeMatch(of: /[)）]?\s*\|\s*(\d{1,2})\s*\|[^|]*/), let count = Int(match.1), count > 0 { return count }
         guard amounts.count == 2, let count = ReceiptItemTable.quotient(amounts[1], by: amounts[0]) else { return nil }
+        // "Radler 0,50 l | 3,00" and "Pils 0,50 | 4,50" are sizes, not prices.
+        if after.contains(/(?i)\d[.,]\d{2}\s?(?:l|lt|ltr|liter|cl|ml|kg|g|oz|lbs?)(?![a-z])/)
+            || amounts[0] < Money(minorUnits: 100) && after.contains(/^[^|\d]*\d/) { return nil }
         // "2kg | 5.00 | 10.00" is one item, and another number printed in
         // between disagrees with the arithmetic.
         let printed = after.split(separator: "|").compactMap { ReceiptItemTable.quantity(String($0)) }
@@ -760,7 +786,7 @@ nonisolated extension ReceiptDraft {
         let table = Self.tipTableRows(in: rows)
         let receiptRows = rows.indices.filter { !table.contains($0) }.map { rows[$0] }
         let printed = Set(receiptRows.flatMap(Self.amounts(in:)))
-        let subtotalWords = ["subtotal", "sub total", "sub-total", "小计"]
+        let subtotalWords = Self.subtotalLabels
 
         func labeled(_ words: [String], excluding excluded: [String], pick: ([Money]) -> Money?) -> Money? {
             let found = receiptRows.compactMap { row -> Money? in
@@ -790,8 +816,8 @@ nonisolated extension ReceiptDraft {
             }
         }
         // The largest labeled total: "Total savings" and the like are smaller.
-        let labeledTotal = labeled(["total", "合计", "总计", "amount due", "balance due", "应付", "实付"],
-                                   excluding: subtotalWords + ["saving", "节省", "优惠"], pick: { $0.max() })
+        let labeledTotal = labeled(["total", "合计", "总计", "amount due", "balance due", "应付", "实付", "net a payer", "net à payer"],
+                                   excluding: subtotalWords + ["saving", "节省", "优惠", "total ht", "total tva", "total iva"], pick: { $0.max() })
         let isModelsTotal = total.map(printed.contains) ?? false
         // The model's own items or subtotal lead to its total, with or without
         // tax on top. Change that was read as a tip or tax doesn't count.
@@ -825,19 +851,60 @@ nonisolated extension ReceiptDraft {
         // 13.388" read as thousands.
         if let total = draft.total, draft.totalIsPrinted == true {
             func isMisread(_ amount: Money) -> Bool {
-                amount > total + charged(discount) && (!printed.contains(amount) || amount.minorUnits / 10 > total.minorUnits)
+                amount.minorUnits / 10 > (total + charged(discount)).minorUnits && !printed.contains(amount)
             }
             if draft.subtotal.map(isMisread) == true { draft.subtotal = nil }
             if draft.tip.map(isMisread) == true { draft.tip = nil }
             if draft.tax.map(isMisread) == true { draft.tax = nil }
-            let first = draft.items.first
-            draft.items.removeAll { isMisread($0.price) }
-            if draft.items.isEmpty, var item = first {
-                item.price = draft.subtotal ?? total - (draft.tax ?? .zero) - (draft.tip ?? .zero)
-                draft.items = [item]
-            }
         }
         return draft
+    }
+
+    /// Leaves out items far above the total whose price isn't printed and that
+    /// weren't found on a row of their own.
+    func droppingMisreadItems(except found: [String], in rows: [String]) -> ReceiptDraft {
+        guard let total, totalIsPrinted == true, let first = items.first else { return self }
+        let printed = Set(rows.flatMap(Self.amounts(in:)))
+        let limit = total + (discount?.magnitude ?? .zero)
+        var draft = self
+        draft.items.removeAll { !found.contains($0.name) && $0.price.minorUnits / 10 > limit.minorUnits && !printed.contains($0.price) }
+        if draft.items.isEmpty {
+            var item = first
+            item.price = subtotal ?? total - (tax ?? .zero) - (tip ?? .zero)
+            draft.items = [item]
+        }
+        return draft
+    }
+
+    // MARK: - Fees and money off
+
+    static let subtotalLabels = ["subtotal", "sub total", "sub-total", "sous-total", "sous total", "zwischensumme", "subtotale", "小计", "小計"]
+
+    static func isReduction(_ row: String) -> Bool {
+        let row = row.lowercased()
+        return ["discount", "coupon", "saving", "rabatt", "remise", "sconto", "descuento", "优惠", "優惠", "折扣", "满减", "滿減", "立减", "立減"].contains { row.contains($0) }
+    }
+
+    static func isServiceOrTip(_ row: String) -> Bool {
+        let lowered = row.lowercased()
+        return ["服务费", "服務費", "小费", "小費", "gratuity", "service"].contains { lowered.contains($0) } || row.contains(/(?i)\btips?\b/)
+    }
+
+    /// Packing, delivery, table, and other fees; "免费" is free of charge.
+    static func isFee(_ row: String) -> Bool {
+        row.contains(/(?i)\b(fees?|delivery|surcharge|deposit)\b|(?:^|[^免])[费費]/)
+    }
+
+    /// Paid before, so it isn't money off: a deposit or a gift card.
+    static func isPrepayment(_ row: String) -> Bool {
+        row.contains(/(?i)\b(deposit|prepaid|pre-paid|gift|paid)\b|定金|订金|訂金|预付|預付|押金|礼品卡|禮品卡|储值|儲值/)
+    }
+
+    /// A row that belongs to the whole bill and not to one dish. A bottle
+    /// deposit belongs to its drink.
+    static func isCharge(_ row: String) -> Bool {
+        if (lastAmount(in: row) ?? .zero) < .zero || isReduction(row) || isServiceOrTip(row) { return true }
+        return isFee(row) && !row.contains(/(?i)\bdeposit\b/)
     }
 
     /// Adds priced rows the model skipped above the subtotal, but only when
@@ -903,39 +970,43 @@ nonisolated extension ReceiptDraft {
         }
         let after = rows.indices.filter { $0 > lastItem }
         func has(_ row: String, _ words: [String]) -> Bool { words.contains { row.lowercased().contains($0) } }
-        let subtotals = ["subtotal", "sub total", "sub-total", "小计", "小計"]
+        let subtotals = Self.subtotalLabels
         var draft = self
 
-        // "SUMME 3,48" below items that add up to 3.48, with the tax in it:
-        // the total isn't 3.71, which is printed nowhere.
-        if totalIsPrinted == false, after.contains(where: { Self.lastAmount(in: rows[$0]) == itemsTotal && !has(rows[$0], subtotals) }) {
+        // "SUMME 3,48" with "Steuer 7% 0,23" below it: the tax is in the prices.
+        // The model added it again and got 3.71, which is printed nowhere.
+        // What was paid is the lower one too.
+        let sums = after.filter { Self.lastAmount(in: rows[$0]) == itemsTotal }
+        if totalIsPrinted == false, let tax, total == itemsTotal + tax,
+           let taxRow = after.last(where: { Self.lastAmount(in: rows[$0]) == tax }), let sum = sums.first, sum < taxRow,
+           sums.count > 1 || ReceiptCash(rows: rows).kept == itemsTotal,
+           rows[sum].contains(where: \.isLetter), !has(rows[sum], subtotals), !rows[sum].contains(/(?i)\b(ht|net|netto|neto|excl|exkl|base|before)\b|税前|稅前/) {
             draft.total = itemsTotal
             draft.totalIsPrinted = true
             draft.tax = nil
-            draft.tip = nil
-            draft.discount = nil
-            if subtotal != itemsTotal { draft.subtotal = nil }
             return draft
         }
         guard totalIsPrinted == true, let end = after.first(where: { Self.lastAmount(in: rows[$0]) == total && !has(rows[$0], subtotals) }) else { return self }
 
+        func isTax(_ row: String) -> Bool { row.contains(/(?i)\b(tax|vat|gst|hst|pst|qst|tps|tvq|tvh)\b|税|稅/) }
         var taxes = Money.zero, tips = Money.zero, reductions = Money.zero
         let guide = Self.tipTableRows(in: rows)
         for index in after where index < end && !guide.contains(index) {
             let row = rows[index]
             guard let amount = Self.lastAmount(in: row), amount != .zero, !ReceiptItemTable.describesPrice(row) else { continue }
-            if amount < .zero || has(row, ["discount", "coupon", "saving", "优惠", "優惠", "折扣", "满减", "立减"]) {
+            if amount < .zero || Self.isReduction(row) {
+                if Self.isPrepayment(row) { return self }
                 reductions = reductions + amount.magnitude
             } else if has(row, subtotals) {
                 continue
-            } else if has(row, ["服务费", "服務費", "小费", "gratuity", "service"]) || row.contains(/(?i)\btips?\b/) {
+            } else if Self.isServiceOrTip(row) {
                 tips = tips + amount
-            } else if row.contains(/(?i)\b(tax|vat|gst|hst|pst|qst)\b|税|稅/) {
+            } else if isTax(row) {
                 taxes = taxes + amount
             } else if Self.isSummaryLabel(row) {
                 // Before the fees: 消费合计 is a total.
                 continue
-            } else if row.contains(/(?i)\b(fees?|delivery|surcharge|deposit)\b|费|費/) {
+            } else if Self.isFee(row) {
                 taxes = taxes + amount
             } else {
                 // Perhaps an item that was missed.
@@ -946,6 +1017,24 @@ nonisolated extension ReceiptDraft {
         let isSubtotalPrinted = subtotal.map { subtotal in rows[..<end].contains { Self.amounts(in: $0).contains(subtotal) } } ?? false
         guard itemsTotal - reductions + taxes + tips == total,
               !isSubtotalPrinted || subtotal == itemsTotal || subtotal == itemsTotal - reductions else { return self }
+        // What was read but isn't needed above this total may be printed below
+        // it. A tax there can be inside the total ("dont TVA 1,09") or on top of
+        // it, and only the payment tells which. A tip or a discount there means
+        // this isn't the total. When in doubt the reading keeps its warning.
+        let paid = ReceiptCash(rows: rows).kept
+        func isBelow(_ amount: Money?, where isKind: (String) -> Bool = { _ in true }) -> Bool {
+            guard let amount else { return false }
+            return after.contains { $0 > end && Self.amounts(in: rows[$0]).contains { $0.magnitude == amount.magnitude } && isKind(rows[$0]) }
+        }
+        let lostTax = taxes == .zero && tax != nil, lostTip = tips == .zero && tip != nil, lostDiscount = reductions == .zero && discount != nil
+        if lostTax || lostTip || lostDiscount {
+            if let paid, paid != total { return self }
+            if lostTip, isBelow(tip, where: Self.isServiceOrTip) { return self }
+            if lostDiscount, isBelow(discount, where: { Self.isReduction($0) || (Self.lastAmount(in: $0) ?? .zero) < .zero }) { return self }
+            let isTaxBelow = after.contains { $0 > end && isTax(rows[$0]) && Self.lastAmount(in: rows[$0]) != nil }
+            if paid == nil, lostTax && isTaxBelow || isBelow(tax) || isBelow(tip) || isBelow(discount),
+               after.filter({ Self.lastAmount(in: rows[$0]) == total && !has(rows[$0], subtotals) }).count < 2 { return self }
+        }
         draft.tax = taxes > .zero ? taxes : nil
         draft.tip = tips > .zero ? tips : nil
         draft.discount = reductions > .zero ? reductions : nil
@@ -981,9 +1070,10 @@ nonisolated extension ReceiptDraft {
     private static let latinSummaryLabels = [
         "subtotal", "sub total", "sub-total", "total", "tax", "vat", "gst", "hst", "pst", "tip",
         "gratuity", "change", "cash", "visa", "mastercard", "amex", "debit", "credit", "balance",
-        "amount due", "payment", "tender"
+        "amount due", "payment", "tender", "summe", "zwischensumme", "gesamtbetrag", "totale", "subtotale",
+        "net a payer", "net à payer", "mwst", "tva", "iva"
     ]
-    private static let cjkSummaryLabels = ["小计", "合计", "总计", "税", "小费", "找零", "现金", "实付", "应付", "支付", "总额",
+    private static let cjkSummaryLabels = ["小计", "合计", "总计", "税", "小费", "找零", "现金", "实付", "应付", "支付", "总额", "小計", "稅",
                                            "应收", "实收", "总金额", "合計", "總計", "現金", "找續", "實付", "應付", "應收", "實收", "總額", "總金額"]
 
     /// True for rows that summarize a receipt rather than describe a purchase.

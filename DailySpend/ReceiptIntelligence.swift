@@ -121,6 +121,8 @@ nonisolated struct ReceiptReader: ReceiptReading {
     /// Structures the rows; nil uses this device's model when it has one.
     /// Tests pass their own to check what happens when a model fails.
     var modelReading: (@Sendable (_ rows: [String]) async throws -> ReceiptDraft)?
+    /// The closer look before the model reads takes about a second.
+    var closerLookLimit: Duration = .seconds(8)
 
     func read(_ pages: [ReceiptPage]) async throws -> ReceiptDraft {
         let recognized = try await Self.recognize(pages)
@@ -129,7 +131,7 @@ nonisolated struct ReceiptReader: ReceiptReading {
 
         if let modelReading = modelReading ?? Self.deviceModelReading(of: recognized) {
             do {
-                let rows = try await Self.itemRows(of: recognized)
+                let rows = try await Self.itemRows(of: recognized, within: closerLookLimit)
                 let draft = try await modelReading(rows)
                 #if DEBUG
                 Self.saveDebugLog(rows: rows, draft: draft)
@@ -219,6 +221,15 @@ nonisolated struct ReceiptReader: ReceiptReading {
             try Task.checkCancellation()
             return ReceiptSecondLook.rows(for: recognized.lines, page: recognized.page, angle: recognized.angle,
                                           rereadingAmounts: rereadingAmounts)
+        }
+    }
+
+    /// As above, but when it takes too long the rows are used as recognized.
+    static func itemRows(of pages: [RecognizedPage], within limit: Duration) async throws -> [String] {
+        do {
+            return try await ReceiptTimeLimit.run(until: .now + limit) { try await itemRows(of: pages) }
+        } catch is ReceiptTimeLimit.Exceeded {
+            return pages.flatMap { ReceiptItemTable(lines: $0.lines).rows }
         }
     }
 

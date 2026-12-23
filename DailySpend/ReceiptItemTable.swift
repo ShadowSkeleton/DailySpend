@@ -205,6 +205,12 @@ nonisolated struct ReceiptItemTable {
             var isPriced: Bool
         }
         var dish: Dish?
+        // Some receipts print a number only when it is more than one, and then
+        // a dish without a number isn't an add-on.
+        let printsOnes = region.contains { row in
+            let first = fragments[row][0].text
+            return (leadingColumns(row) != nil) && (Self.quantity(first) ?? Self.leadingQuantity(first).flatMap(Self.quantity)) == 1
+        }
         // The quantity column of a dish whose own number was lost.
         var quantityX: CGFloat?
         let firstColumns = region.compactMap { leadingColumns($0) }.first
@@ -227,6 +233,12 @@ nonisolated struct ReceiptItemTable {
                 if isPriced { dish?.isPriced = true }
                 continue
             }
+            // Fees and money off are often set further right than the dishes,
+            // and belong to the whole bill. So does an item with its own number.
+            if isPriced, ReceiptDraft.isCharge(line.text) || line.text.contains(/^\s*\d{4,}\s/) {
+                if !ReceiptDraft.isCharge(line.text) { dish = Dish(quantityX: nil, nameX: nameX(row), isPriced: true) }
+                continue
+            }
             let startX = line.boundingBox.minX
             if dish == nil, isPriced, let column = firstColumns,
                abs(column.nameX - startX) < characterWidth, column.quantityX < startX - characterWidth {
@@ -237,7 +249,7 @@ nonisolated struct ReceiptItemTable {
                 continue
             }
             guard let above = dish, above.isPriced || !isPriced else {
-                dish = Dish(quantityX: nil, nameX: startX, isPriced: isPriced)
+                dish = Dish(quantityX: nil, nameX: nameX(row), isPriced: isPriced)
                 continue
             }
             if startX > above.nameX + characterWidth * 1.4 {
@@ -247,15 +259,26 @@ nonisolated struct ReceiptItemTable {
                 // only the photo can tell an add-on from a dish whose number
                 // was lost.
                 if isPriced {
-                    missingQuantities.append(missingLeadingQuantity(row, quantityX: quantityX, mayBeAddOn: true))
+                    missingQuantities.append(missingLeadingQuantity(row, quantityX: quantityX, mayBeAddOn: printsOnes))
                     dish = Dish(quantityX: quantityX, nameX: startX, isPriced: true)
                 } else {
                     addOns.insert(row)
                 }
             } else {
-                dish = Dish(quantityX: nil, nameX: startX, isPriced: isPriced)
+                dish = Dish(quantityX: nil, nameX: nameX(row), isPriced: isPriced)
             }
         }
+    }
+
+    /// Where a row's name starts. A single letter or star before it, such as
+    /// the "E" or "*" of a tax group, isn't part of the name.
+    private func nameX(_ row: Int) -> CGFloat {
+        let first = fragments[row][0]
+        if first.text.contains(/^\s*[A-Z*#]\s*$/), fragments[row].count > 1, fragments[row][1].text.contains(where: \.isLetter) {
+            return fragments[row][1].boundingBox.minX
+        }
+        guard let mark = first.text.prefixMatch(of: /[A-Z*#]\s+(?=\S)/) else { return first.boundingBox.minX }
+        return first.boundingBox.minX + first.boundingBox.width * Self.width(String(mark.output)) / max(Self.width(first.text), 1)
     }
 
     private func missingLeadingQuantity(_ row: Int, quantityX: CGFloat, mayBeAddOn: Bool) -> MissingQuantity {
@@ -342,9 +365,9 @@ nonisolated struct ReceiptItemTable {
     /// Single letters that text recognition returns for a printed digit.
     private static let lookalikes = ["З": 3, "з": 3, "l": 1, "I": 1, "|": 1, "i": 1, "S": 5, "s": 5, "B": 8, "Z": 2, "z": 2]
 
-    /// "2", "2x", "x2", or "×2" on its own.
+    /// "2", "2x", "x2", or "×2" on its own. "02" numbers a line.
     static func quantity(_ text: String) -> Int? {
-        guard let match = text.wholeMatch(of: /\s*(?:[xX×]\s?)?(\d{1,2})\s?[xX×]?\s*/), let count = Int(match.1), count > 0 else { return nil }
+        guard let match = text.wholeMatch(of: /\s*(?:[xX×]\s?)?([1-9]\d?)\s?[xX×]?\s*/), let count = Int(match.1) else { return nil }
         return count
     }
 
@@ -352,7 +375,7 @@ nonisolated struct ReceiptItemTable {
     /// "2 Ramen". Sizes and weights ("1.90 lb", "12 oz") aren't quantities.
     private static func leadingQuantity(_ text: String) -> String? {
         // Chinese receipts often leave no space: "1雲吞麵".
-        guard let match = text.prefixMatch(of: /\d{1,2}\s?[xX×]?(?:\s+(?=\S)|(?=[\u{4E00}-\u{9FFF}]))/),
+        guard let match = text.prefixMatch(of: /[1-9]\d?\s?[xX×]?(?:\s+(?=\S)|(?=[\u{4E00}-\u{9FFF}]))/),
               text[match.range.upperBound...].contains(where: \.isLetter),
               !text[match.range.upperBound...].hasPrefix("@"),
               ReceiptDraft.packSize(Int(text[match.range].filter(\.isNumber)) ?? 0, in: String(text)) == nil else { return nil }

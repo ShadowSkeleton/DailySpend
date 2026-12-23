@@ -861,6 +861,9 @@ final class ReceiptIntelligenceTests: XCTestCase {
             "28-chinese-pharmacy-name-above": [1, 1580, 3, 2070, 2, 1980], "29-grocery-price-below": [1, 387, 3, 507, 1, 1099, 1, 449]
         ]
         var report: [String] = []
+        // A simulator can offer the model without being able to run it, as
+        // iOS 26 does on macOS 27. Then only the totals can be checked.
+        var ranModel = false
         for name in (expectedTotals.keys.sorted() + ["12-not-a-receipt"]) {
             let url = folder.appendingPathComponent("\(name).jpg")
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
@@ -873,7 +876,8 @@ final class ReceiptIntelligenceTests: XCTestCase {
                 report.append("\(name): total=\(draft.amountToRecord.map { "\($0.amount)" } ?? "-") merchant=\(draft.merchant ?? "-") category=\(draft.category ?? "-") tipped=\(draft.isTippedService.map(String.init) ?? "-") items=\(draft.items.count) split=\(draft.itemsForSplit().count) tax=\(draft.taxForSplit?.amount ?? 0) tip=\(draft.tip?.amount ?? 0) discount=\(draft.discount?.amount ?? 0) date=\(draft.date.map { $0.formatted(date: .numeric, time: .omitted) } ?? "-") verified=\(draft.isVerified) suggested=\(draft.suggestedTips.map { "\($0.percent)%:\($0.amount.amount)" }) basis=\(draft.suggestedTipBasis.map { "\($0)" } ?? "-") issues=\(draft.issues)")
                 if let expected = expectedTotals[name] {
                     XCTAssertEqual(draft.amountToRecord, Money(minorUnits: expected), name)
-                    if let items = expectedItems[name] {
+                    ranModel = ranModel || draft.source == .appleIntelligence
+                    if let items = expectedItems[name], ranModel {
                         XCTAssertEqual(draft.items.flatMap { [Int64($0.quantity), $0.price.minorUnits] }, items, name)
                         XCTAssertTrue(draft.isVerified, name)
                     }
@@ -885,6 +889,7 @@ final class ReceiptIntelligenceTests: XCTestCase {
                 XCTAssertNil(expectedTotals[name], "\(name) should have been read")
             }
         }
+        if #available(iOS 27.0, *) { XCTAssertTrue(ranModel, "The model should run on this runtime") }
         let attachment = XCTAttachment(string: report.joined(separator: "\n"))
         attachment.name = "Manual test receipts"
         attachment.lifetime = .keepAlways
