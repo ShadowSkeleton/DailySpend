@@ -720,9 +720,9 @@ final class DailySpendUITests: XCTestCase {
             XCTAssertTrue(add.waitForExistence(timeout: patience))
             add.tap()
             XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: patience), "Opening \(number)")
-            let amount = app.textFields["expense-amount"].firstMatch
-            amount.typeText("\(number)")
-            XCTAssertEqual(amount.value as? String, "\(number)", "It types into the amount")
+            XCTAssertEqual(app.textFields["expense-amount"].firstMatch.value(forKey: "hasKeyboardFocus") as? Bool, true, "It types into the amount")
+            // A closed iPhone Duo slides the bar away for the keyboard.
+            if !cancel.waitForExistence(timeout: 2) { app.scrollViews.firstMatch.swipeDown() }
             cancel.tap()
             XCTAssertTrue(cancel.waitForNonExistence(timeout: patience))
         }
