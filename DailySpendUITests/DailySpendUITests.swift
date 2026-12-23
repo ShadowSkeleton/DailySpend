@@ -564,6 +564,42 @@ final class DailySpendUITests: XCTestCase {
         try RestoreSteps(app: app, patience: patience).check()
     }
 
+    /// iOS dims the tab bar while a form is open. On iOS 26 its icons stayed
+    /// gray afterwards when Settings had its navigation inside itself.
+    @MainActor
+    func testTabIconsAreDarkAgainAfterAForm() throws {
+        // Category limits need the budget. As arguments, nothing is stored.
+        app.terminate()
+        app.launchArguments += ["-isBudgetEnabled", "YES", "-budgetAmount", "650"]
+        app.launch()
+        navigationButton(named: "Settings").tap()
+        let limits = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Category Limits'")).firstMatch
+        let home = app.tabBars.buttons["Home"], done = app.buttons["Done"].firstMatch
+        XCTAssertTrue(limits.waitForExistence(timeout: patience))
+        try XCTSkipUnless(home.exists, "Needs a tab bar at the bottom")
+        Thread.sleep(forTimeInterval: 1.5)
+        let before = try darkest(in: home.frame)
+        limits.tap()
+        XCTAssertTrue(done.waitForExistence(timeout: patience))
+        Thread.sleep(forTimeInterval: 1)
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: patience))
+        Thread.sleep(forTimeInterval: 2.5)
+        XCTAssertEqual(try darkest(in: home.frame), before, accuracy: 25)
+    }
+
+    /// The darkest point of the icon in the upper part of a tab, from 0 to 255.
+    @MainActor
+    private func darkest(in tab: CGRect) throws -> Int {
+        let screen = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage), scale = CGFloat(screen.width) / app.frame.width
+        let icon = try XCTUnwrap(screen.cropping(to: CGRect(x: tab.minX * scale, y: tab.minY * scale, width: tab.width * scale, height: tab.height * scale * 0.62)))
+        var pixels = [UInt8](repeating: 0, count: icon.width * icon.height)
+        let context = CGContext(data: &pixels, width: icon.width, height: icon.height, bitsPerComponent: 8, bytesPerRow: icon.width,
+                                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        try XCTUnwrap(context).draw(icon, in: CGRect(x: 0, y: 0, width: icon.width, height: icon.height))
+        return Int(pixels.min() ?? 0)
+    }
+
     @MainActor
     func testAboutDailySpendOpensOnFirstTap() throws {
         let settingsTab = navigationButton(named: "Settings")

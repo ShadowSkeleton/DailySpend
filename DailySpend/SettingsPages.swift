@@ -5,6 +5,40 @@ enum SettingsLink: Hashable {
     case about, privacyPolicy
 }
 
+/// Settings with its navigation around it, or on both pages of iPhone Duo.
+struct SettingsTab: View {
+    let themeColor: Color
+    @State private var path: [SettingsLink] = []
+
+    var body: some View {
+        if DuoFeatures.twoPages {
+            SettingsView(themeColor: themeColor, path: $path)
+        } else {
+            // Not inside Settings: whatever changes there would then change the
+            // tab as well, and iOS 26 leaves the tab bar's icons gray when that
+            // happens while a form closes.
+            NavigationStack(path: $path) {
+                ZStack {
+                    Color(uiColor: .systemGroupedBackground).ignoresSafeArea()
+                    SettingsView(themeColor: themeColor, path: $path)
+                }
+                .settingsDestinations(themeColor: themeColor)
+            }
+        }
+    }
+}
+
+extension View {
+    func settingsDestinations(themeColor: Color) -> some View {
+        navigationDestination(for: SettingsLink.self) { link in
+            switch link {
+            case .about: AboutView(themeColor: themeColor)
+            case .privacyPolicy: InAppPrivacyPolicyView()
+            }
+        }
+    }
+}
+
 /// Settings, one list or two. On an open iPhone Duo the first part has the
 /// first page. The rest, and what opens from it, has the second.
 struct SettingsPages<First: View, Second: View>: View {
@@ -19,18 +53,14 @@ struct SettingsPages<First: View, Second: View>: View {
     private var isSplit: Bool { posture == .openFlat }
 
     var body: some View {
-        if DuoFeatures.twoPages {
-            // The stack lasts, so what is open stays open when the phone folds.
-            // A new one would start by closing it.
-            FoldAwarePanes(lasting: .second) { firstPage } secondary: { stack }
-                // Standing on a table, it is one list.
-                .environment(\.devicePosture, isSplit ? .openFlat : .compact)
-                .background(Color(uiColor: .systemGroupedBackground))
-                // The bar at the top is empty: its buttons are in the column at the side.
-                .ignoresSafeArea(.container, edges: isSplit ? .top : [])
-        } else {
-            stack
-        }
+        // The stack lasts, so what is open stays open when the phone folds. A
+        // new one would start by closing it.
+        FoldAwarePanes(lasting: .second) { firstPage } secondary: { stack }
+            // Standing on a table, it is one list.
+            .environment(\.devicePosture, isSplit ? .openFlat : .compact)
+            .background(Color(uiColor: .systemGroupedBackground))
+            // The bar at the top is empty: its buttons are in the column at the side.
+            .ignoresSafeArea(.container, edges: isSplit ? .top : [])
     }
 
     private var firstPage: some View {
@@ -73,12 +103,7 @@ struct SettingsPages<First: View, Second: View>: View {
                 .onAppear(perform: onAppear)
                 .onDisappear(perform: onDisappear)
             }
-            .navigationDestination(for: SettingsLink.self) { link in
-                switch link {
-                case .about: AboutView(themeColor: themeColor)
-                case .privacyPolicy: InAppPrivacyPolicyView()
-                }
-            }
+            .settingsDestinations(themeColor: themeColor)
         }
     }
 }

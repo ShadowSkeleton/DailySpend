@@ -111,4 +111,12 @@ final class WhatsNewTests: XCTestCase {
         let encrypted = try SecureBackupCodec.encrypt(data, passphrase: "correct horse battery")
         XCTAssertEqual(try SecureBackupCodec.decrypt(encrypted, passphrase: "correct horse battery"), data)
     }
+
+    /// Files can't save two backups with one name, and never says so.
+    func testEveryBackupHasANameOfItsOwn() {
+        let first = Date(timeIntervalSince1970: 1_798_000_000)
+        let names = [0, 1, 59].map { JSONBackupDocument.filename(prefix: "DailySpend_Before_Restore", date: first.addingTimeInterval($0)) }
+        XCTAssertEqual(Set(names).count, 3)
+        XCTAssertNotNil(names[0].range(of: #"^DailySpend_Before_Restore_\d{4}-\d\d-\d\d_\d{6}$"#, options: .regularExpression), names[0])
+    }
 }

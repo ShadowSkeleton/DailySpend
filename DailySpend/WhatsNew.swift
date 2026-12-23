@@ -249,10 +249,7 @@ struct WhatsNewTour: View {
                 )
             )
             backupDocument = JSONBackupDocument(data: try SecureBackupCodec.encrypt(data, passphrase: passphrase))
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.dateFormat = "yyyy-MM-dd_HHmm"
-            backupFilename = "DailySpend_Encrypted_Backup_\(formatter.string(from: Date()))"
+            backupFilename = JSONBackupDocument.filename(prefix: "DailySpend_Encrypted_Backup")
             Task { @MainActor in
                 // Let the passphrase sheet finish closing before Files opens.
                 try? await Task.sleep(for: .milliseconds(350))

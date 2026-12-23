@@ -8,11 +8,14 @@ enum DuoFeatures {
     /// The animation while it opens.
     static let openingAnimation = isOn("-duo-opening")
 
+    /// iPhone Duo came with iOS 27. Everything older keeps the screens exactly
+    /// as they were.
     private static func isOn(_ argument: String) -> Bool {
+        guard #available(iOS 27.0, *) else { return false }
         #if DEBUG
-        ProcessInfo.processInfo.arguments.contains(argument)
+        return ProcessInfo.processInfo.arguments.contains(argument)
         #else
-        false
+        return false
         #endif
     }
 }

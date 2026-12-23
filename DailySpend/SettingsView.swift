@@ -8,7 +8,7 @@ import LocalAuthentication
 // MARK: - Settings View
 struct SettingsView: View {
     var themeColor: Color
-    @State private var path: [SettingsLink] = []
+    @Binding var path: [SettingsLink]
     @Environment(\.devicePosture) private var posture
     
     // 全局设置
@@ -329,11 +329,29 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        SettingsPages(path: $path, themeColor: themeColor, onAppear: prepare, onDisappear: normalizeBudgetSettings) {
-            budgetSections
-        } second: {
-            dataSections
+        if DuoFeatures.twoPages {
+            presenting(SettingsPages(path: $path, themeColor: themeColor, onAppear: prepare, onDisappear: normalizeBudgetSettings) {
+                budgetSections
+            } second: {
+                dataSections
+            })
+        } else {
+            presenting(Form {
+                budgetSections
+                dataSections
+            }
+            .navigationTitle(L10n.settings)
+            .toolbarBackground(Color(uiColor: .systemGroupedBackground), for: .navigationBar)
+            .keyboardDismissInNavigationBar()
+            .onAppear(perform: prepare)
+            .onDisappear(perform: normalizeBudgetSettings))
         }
+    }
+
+    /// Two pages have this around both: a form can be asked for on one while
+    /// something else is open on the other.
+    private func presenting(_ list: some View) -> some View {
+        list
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: isInputFocused) { wasFocused, isFocused in
             if wasFocused && !isFocused { normalizeBudgetSettings() }
@@ -420,7 +438,7 @@ struct SettingsView: View {
         }
         .alert(L10n.errorTitle, isPresented: $showErrorAlert) { Button(L10n.ok) { } } message: { Text(errorMessage) }
     }
-    
+
     private func prepare() {
         if notifyTime == 0 { var components = Calendar.current.dateComponents([.year, .month, .day], from: Date()); components.hour = 10; components.minute = 0; let defaultTime = Calendar.current.date(from: components) ?? Date(); timeDate = defaultTime; notifyTime = defaultTime.timeIntervalSince1970 } else { timeDate = Date(timeIntervalSince1970: notifyTime) }
         checkiCloudStatus()
@@ -610,10 +628,7 @@ struct SettingsView: View {
     }
 
     private func backupFilename(prefix: String) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd_HHmm"
-        return "\(prefix)_\(formatter.string(from: Date()))"
+        JSONBackupDocument.filename(prefix: prefix)
     }
 
     private func handleImportedBackupData(_ data: Data) {
@@ -716,6 +731,17 @@ struct SettingsView: View {
             errorMessage = "Restore failed: \(error.localizedDescription)"
             showErrorAlert = true
         }
+    }
+}
+
+extension JSONBackupDocument {
+    /// Down to the second. With the same name twice, for example after closing
+    /// Files and trying again within a minute, Files never finished saving.
+    static func filename(prefix: String, date: Date = Date()) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd_HHmmss"
+        return "\(prefix)_\(formatter.string(from: date))"
     }
 }
 

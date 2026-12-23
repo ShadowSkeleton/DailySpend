@@ -8,6 +8,8 @@ struct RestoreSteps {
     let app: XCUIApplication
     let patience: TimeInterval
     private let phrase = "correct horse battery"
+    /// Files can keep saving for more than half a minute on a busy Mac.
+    private let filesPatience: TimeInterval = 150
 
     /// Needs the demo data.
     func check() throws {
@@ -17,7 +19,7 @@ struct RestoreSteps {
         openSettings("create-json-backup")
         type(2, then: "Encrypt")
         saveFile()
-        XCTAssertTrue(app.alerts["Backup Saved"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.alerts["Backup Saved"].waitForExistence(timeout: filesPatience))
         app.alerts.buttons.firstMatch.tap()
 
         // Something the backup doesn't have.
@@ -58,7 +60,7 @@ struct RestoreSteps {
         app.alerts.buttons["Replace Current Data"].tap()
         type(2, then: "Encrypt")
         saveFile()
-        XCTAssertTrue(app.alerts["Replace Current Data?"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.alerts["Replace Current Data?"].waitForExistence(timeout: filesPatience))
         app.alerts.buttons["Cancel"].tap()
         assertTotal("449.71", "Declined")
 
@@ -67,7 +69,7 @@ struct RestoreSteps {
         app.alerts.buttons["Replace Current Data"].tap()
         type(2, then: "Encrypt")
         saveFile()
-        XCTAssertTrue(app.alerts["Replace Current Data?"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.alerts["Replace Current Data?"].waitForExistence(timeout: filesPatience))
         app.alerts.buttons["Replace Data"].tap()
         XCTAssertTrue(app.alerts["Success"].waitForExistence(timeout: patience))
         app.alerts.buttons.firstMatch.tap()

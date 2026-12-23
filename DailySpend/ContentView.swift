@@ -89,7 +89,7 @@ struct ContentView: View {
             .tag(2)
             
             // 4. 设置
-            SettingsView(themeColor: themeColor)
+            SettingsTab(themeColor: themeColor)
             .tabItem { Label(L10n.settings, systemImage: "gearshape.fill") }
             .tag(3)
         }
