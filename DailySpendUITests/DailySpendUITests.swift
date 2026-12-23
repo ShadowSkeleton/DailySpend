@@ -712,6 +712,22 @@ final class DailySpendUITests: XCTestCase {
         grocery.tap()
     }
 
+    /// The keyboard comes up with New Expense, every time it opens.
+    @MainActor
+    func testTheKeyboardComesWithNewExpense() throws {
+        let add = app.buttons["Add expense"], cancel = app.buttons["Cancel"]
+        for number in 1...5 {
+            XCTAssertTrue(add.waitForExistence(timeout: patience))
+            add.tap()
+            XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: patience), "Opening \(number)")
+            XCTAssertEqual(app.textFields["expense-amount"].firstMatch.value(forKey: "hasKeyboardFocus") as? Bool, true, "It types into the amount")
+            // A closed iPhone Duo slides the bar away for the keyboard.
+            if !cancel.waitForExistence(timeout: 2) { app.scrollViews.firstMatch.swipeDown() }
+            cancel.tap()
+            XCTAssertTrue(cancel.waitForNonExistence(timeout: patience))
+        }
+    }
+
     /// What is on screen is what gets saved, also after digits are deleted.
     @MainActor
     func testTheAmountOnScreenIsTheAmountSaved() throws {
