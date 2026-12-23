@@ -389,6 +389,8 @@ struct PeriodPicker: View {
             Button(action: { choice.showsMonthPicker = true }) {
                 Text(date.formatted(.dateTime.month(.wide).year()))
                     .font(.headline).foregroundStyle(themeColor)
+                    .lineLimit(isOneLine ? 1 : nil)
+                    .fixedSize(horizontal: isOneLine, vertical: false)
                     .padding(.horizontal, 16).padding(.vertical, 10)
                     .background(themeColor.opacity(0.1)).clipShape(Capsule())
             }
