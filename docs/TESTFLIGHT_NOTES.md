@@ -11,6 +11,7 @@ Paste as "What to Test" for build 19 and confirm the uploaded build number in Ap
 > 2. In Split Bill, choose By Item and scan a restaurant bill with add-ons and one with two or more of the same dish. Check each dish, its price, and the grand total.
 > 3. Scan a grocery receipt and a takeout receipt with a delivery fee or discount.
 > 4. In Settings, change your monthly budget, and in Split Bill type a tax and a custom tip. Each should stay exactly as typed.
+> 5. Close the app completely, open it, and tap + at once. Do this five times. The keyboard should come up every time; earlier versions could freeze here, though rarely.
 >
 > If a dish or amount is wrong, please send a photo of the receipt with card numbers covered.
 
@@ -21,6 +22,7 @@ Paste as "What to Test" for build 19 and confirm the uploaded build number in Ap
 > 2. 在“分账”里选择“按项分账”，扫描一张有加料的餐厅账单，再扫描一张同一道菜点了多份的账单，核对每道菜、价格和总额。
 > 3. 扫描一张超市收据，以及一张有配送费或优惠的外卖收据。
 > 4. 在“设置”里修改每月预算，在“分账”里输入税费和自定义小费，数字应与输入的完全一致。
+> 5. 完全关闭 App，重新打开后马上点 +，重复五次。键盘每次都应弹出；旧版本在这里偶尔会卡死。
 >
 > 如果菜品或金额有误，请遮住卡号后把收据照片发给我们。
 
