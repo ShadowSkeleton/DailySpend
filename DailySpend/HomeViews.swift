@@ -117,7 +117,6 @@ struct HomeView: View {
             }
             // Two pages have the title on their own first line.
             .navigationTitle(posture == .openFlat ? "" : "DailySpend")
-            .toolbarTitleDisplayMode(posture == .openFlat ? .inline : .automatic)
             .toolbarBackground(backgroundColor, for: .navigationBar)
             .toolbar {
                 if !filteredExpenses.isEmpty {

@@ -86,16 +86,23 @@ extension Date {
 /// stays the same sheet when the phone folds.
 struct SecondPagePresentation: ViewModifier {
     @Environment(\.devicePosture) private var posture
+    /// iOS doesn't move an open form while the phone turns, so it is asked again
+    /// once the turn is over.
+    @State private var turns = 0
 
     func body(content: Content) -> some View {
         #if compiler(>=6.4)
         if DuoFeatures.twoPages, #available(iOS 27.1, *) {
             let isPage = posture == .openFlat
             content
-                .presentationSizing(SecondPageSizing(isPage: isPage))
+                .presentationSizing(SecondPageSizing(isPage: isPage, turns: turns))
                 .presentationPlacement(isPage ? .trailing : .automatic)
                 .presentationDetents([.large])
                 .presentationBackgroundInteraction(isPage ? .enabled(upThrough: .large) : .disabled)
+                .task(id: posture) {
+                    try? await Task.sleep(for: .milliseconds(700))
+                    if !Task.isCancelled { turns += 1 }
+                }
         } else {
             content
         }
@@ -110,6 +117,7 @@ struct SecondPagePresentation: ViewModifier {
 @available(iOS 18.0, *)
 private struct SecondPageSizing: PresentationSizing {
     let isPage: Bool
+    let turns: Int
 
     func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize {
         isPage ? ProposedViewSize(width: 459, height: 640) : AutomaticPresentationSizing.automatic.proposedSize(for: root, context: context)

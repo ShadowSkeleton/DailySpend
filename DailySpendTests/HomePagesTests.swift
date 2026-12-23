@@ -120,6 +120,8 @@ final class HomePagesTests: XCTestCase {
             }
             XCTAssertLessThan(last, 64)
         }
+        // The longest that fits an iPhone 17e, 390 points wide.
+        XCTAssertEqual(ExpenseAmountField.size(of: "1,234.00", symbol: "$", in: 310), 64)
         XCTAssertEqual(ExpenseAmountField.size(of: "123456789.99", symbol: "$", in: nil), 64, "Before the card's width is known")
     }
 }

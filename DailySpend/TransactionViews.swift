@@ -588,9 +588,11 @@ struct ExpenseAmountField: View {
             let rounded = font.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: size) }
             return (text as NSString).size(withAttributes: [.font: rounded ?? font]).width
         }
-        // The space between the two, and the cursor.
-        let left = room - width(symbol, 36, .bold) - 2 - 4
-        return min(64, max(16, (64 * left / max(1, width(digits, 64, .heavy))).rounded(.down)))
+        let left = room - width(symbol, 36, .bold) - 2
+        let needed = width(digits, 64, .heavy)
+        guard needed > left else { return 64 }
+        // With a little room for the cursor.
+        return max(16, (64 * (left - 4) / needed).rounded(.down))
     }
 
     var body: some View {
