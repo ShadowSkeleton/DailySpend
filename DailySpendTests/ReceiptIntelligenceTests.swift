@@ -845,7 +845,20 @@ final class ReceiptIntelligenceTests: XCTestCase {
             "13-photo-hudson-lantern-bistro": 26239, "14-photo-east-village-noodle-house": 12069,
             "15-photo-brooklyn-harbor-grill": 19925, "16-restaurant-tip-after-tax": 4410,
             // Paid in cash: the total, never the cash handed over.
-            "17-chinese-cash-change": 11060, "18-deli-cash-change": 1851, "19-cafe-exact-cash": 844
+            "17-chinese-cash-change": 11060, "18-deli-cash-change": 1851, "19-cafe-exact-cash": 844,
+            // Add-ons, several of a dish, fees, and prices without cents.
+            "20-noodles-add-ons": 5887, "21-burgers-two-of-a-dish": 4631, "22-boba-toppings": 2145,
+            "23-barbecue-quantity-column": 15208, "24-diner-quantity-after-name": 7733, "25-chinese-add-ons": 6700,
+            "26-chinese-takeout-fees": 8100, "27-chinese-tea-whole-yuan": 5700, "28-chinese-pharmacy-name-above": 5630,
+            "29-grocery-price-below": 2442, "30-chinese-member-discount": 19080
+        ]
+        // Each dish once, with its quantity and its add-ons in the price.
+        let expectedItems: [String: [Int64]] = [
+            "20-noodles-add-ons": [1, 2000, 2, 2190, 1, 450], "21-burgers-two-of-a-dish": [2, 2898, 1, 495, 3, 885],
+            "22-boba-toppings": [2, 1300, 1, 670], "23-barbecue-quantity-column": [2, 7800, 1, 1700, 1, 1300, 4, 1000],
+            "24-diner-quantity-after-name": [2, 3300, 1, 1375, 3, 975, 1, 475], "25-chinese-add-ons": [2, 3600, 1, 1900, 3, 1200],
+            "26-chinese-takeout-fees": [2, 5600, 1, 1800, 2, 1000], "27-chinese-tea-whole-yuan": [2, 3600, 1, 2100],
+            "28-chinese-pharmacy-name-above": [1, 1580, 3, 2070, 2, 1980], "29-grocery-price-below": [1, 387, 3, 507, 1, 1099, 1, 449]
         ]
         var report: [String] = []
         for name in (expectedTotals.keys.sorted() + ["12-not-a-receipt"]) {
@@ -860,6 +873,10 @@ final class ReceiptIntelligenceTests: XCTestCase {
                 report.append("\(name): total=\(draft.amountToRecord.map { "\($0.amount)" } ?? "-") merchant=\(draft.merchant ?? "-") category=\(draft.category ?? "-") tipped=\(draft.isTippedService.map(String.init) ?? "-") items=\(draft.items.count) split=\(draft.itemsForSplit().count) tax=\(draft.taxForSplit?.amount ?? 0) tip=\(draft.tip?.amount ?? 0) discount=\(draft.discount?.amount ?? 0) date=\(draft.date.map { $0.formatted(date: .numeric, time: .omitted) } ?? "-") verified=\(draft.isVerified) suggested=\(draft.suggestedTips.map { "\($0.percent)%:\($0.amount.amount)" }) basis=\(draft.suggestedTipBasis.map { "\($0)" } ?? "-") issues=\(draft.issues)")
                 if let expected = expectedTotals[name] {
                     XCTAssertEqual(draft.amountToRecord, Money(minorUnits: expected), name)
+                    if let items = expectedItems[name] {
+                        XCTAssertEqual(draft.items.flatMap { [Int64($0.quantity), $0.price.minorUnits] }, items, name)
+                        XCTAssertTrue(draft.isVerified, name)
+                    }
                 } else {
                     XCTAssertNil(draft.amountToRecord, "\(name) has no total to find")
                 }

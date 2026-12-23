@@ -363,6 +363,53 @@ final class DailySpendUITests: XCTestCase {
         add(attachment)
     }
 
+    /// Add-ons join their dish and two of a dish become two lines, read by the
+    /// real on-device model. Skipped where Apple Intelligence isn't available.
+    @MainActor
+    func testByItemScansAddOnsAndQuantities() throws {
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("docs/test-receipts")
+        struct Receipt { let file: String, dishes: [(name: String, lines: Int)], addOns: [String], total: String }
+        let receipts = [
+            Receipt(file: "20-noodles-add-ons", dishes: [("Beef Noodle Soup", 1), ("Pork Dumplings", 2), ("Iced Lemon Tea", 1)],
+                    addOns: ["Extra Noodles", "Soft Egg", "No Cilantro", "Spicy"], total: "$58.87"),
+            Receipt(file: "26-chinese-takeout-fees", dishes: [("宫保鸡丁饭", 2), ("酸辣土豆丝", 1), ("可乐", 2)],
+                    addOns: ["打包费", "满减优惠"], total: "$81.00")
+        ]
+        for receipt in receipts {
+            app.terminate()
+            app.launchArguments.removeAll { $0 == "-ui-test-receipt-files" || $0.hasSuffix(".jpg") }
+            app.launchArguments += ["-ui-test-receipt-files", folder.appendingPathComponent("\(receipt.file).jpg").path]
+            app.launch()
+            let splitBillTab = navigationButton(named: "Split Bill")
+            XCTAssertTrue(splitBillTab.waitForExistence(timeout: 5))
+            splitBillTab.tap()
+            app.segmentedControls["split-mode-picker"].buttons["By Item"].tap()
+            let scan = app.buttons["scan-receipt"].firstMatch
+            XCTAssertTrue(scan.waitForExistence(timeout: 5))
+            scan.tap()
+            if app.buttons["Choose from Photos"].waitForExistence(timeout: 1) { app.buttons["Choose from Photos"].tap() }
+            guard app.descendants(matching: .any)["receipt-draft-banner"].waitForExistence(timeout: 60) else {
+                throw XCTSkip("Apple Intelligence isn't available on this simulator.")
+            }
+            if app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Only the total was read.")).firstMatch.exists {
+                throw XCTSkip("The on-device model couldn't run on this simulator.")
+            }
+            Thread.sleep(forTimeInterval: 1)
+            attachScreenshot(named: "\(receipt.file) scanned")
+            for dish in receipt.dishes {
+                XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", dish.name)).count, dish.lines, "\(receipt.file): \(dish.name)")
+            }
+            for addOn in receipt.addOns {
+                XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", addOn)).firstMatch.exists, "\(addOn) isn't a dish")
+            }
+            let grandTotal = app.staticTexts[receipt.total].firstMatch
+            for _ in 0..<6 where !grandTotal.isHittable { app.scrollViews.firstMatch.swipeUp() }
+            XCTAssertTrue(grandTotal.exists, "\(receipt.file): \(receipt.total)")
+            attachScreenshot(named: "\(receipt.file) total")
+        }
+    }
+
     /// Part C of the 2.0 manual plan, read by the real on-device model from
     /// the test receipt images. Skipped where Apple Intelligence isn't available.
     @MainActor
