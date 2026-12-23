@@ -28,18 +28,20 @@ struct InsightsGlanceCard: View {
     let expenses: [Expense]
     let budget: Money?
     let themeColor: Color
+    @Binding var state: GlanceState
+    /// On two pages, Details is in the first line and opens on the other page.
+    var isSplit = false
 
     @State private var showInfo = false
-    @State private var wording: RecapWording?
-    @State private var isWriting = false
-    @State private var showsDetails = false
+
+    static func recap(of expenses: [Expense], budget: Money?) -> PeriodRecap? {
+        PeriodRecap.make(records: expenses.map(\.spendingRecord), period: .monthToDate(now: Date()), budget: budget)
+    }
 
     var body: some View {
         let period = SpendingPeriod.monthToDate(now: Date())
-        if let recap = PeriodRecap.make(records: expenses.map(\.spendingRecord), period: period, budget: budget) {
+        if let recap = Self.recap(of: expenses, budget: budget) {
             let facts = RecapText.facts(for: recap)
-            // Words written for other facts are never shown.
-            let shown = wording.flatMap { $0.factsSignature == RecapWording.signature(for: facts) ? $0 : nil }
             card {
                 headline(recap)
                 if recap.previousTotal == nil {
@@ -51,7 +53,7 @@ struct InsightsGlanceCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("insights-first-month")
                 }
-                details(recap, facts: facts, wording: shown)
+                if !isSplit { details(recap, facts: facts) }
             }
             .alert(L10n.isZh ? "统计逻辑" : "Calculation Logic", isPresented: $showInfo) {
                 Button(L10n.ok, role: .cancel) { }
@@ -102,6 +104,10 @@ struct InsightsGlanceCard: View {
                     }
                     .accessibilityLabel(L10n.isZh ? "统计逻辑" : "How this is calculated")
                 }
+                if isSplit {
+                    Spacer(minLength: 8)
+                    detailsButton
+                }
             }
             let headline = RecapText.headline(for: recap)
             Text(headline.text)
@@ -114,58 +120,66 @@ struct InsightsGlanceCard: View {
             Text(RecapText.headlineCaption(for: recap))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            // One idea per line, so an amount never wraps away from its words.
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(RecapText.quickLines(for: recap), id: \.self) { line in
-                    Text(line)
-                        .font(.body.weight(.medium))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
+            quickLines(RecapText.quickLines(for: recap))
+                .padding(.top, 8)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("insights-quick-line")
+        }
+    }
+
+    /// One idea per line, so an amount never wraps away from its words. Two
+    /// pages are short of height, so there the ideas share a line when they fit.
+    @ViewBuilder
+    private func quickLines(_ lines: [String]) -> some View {
+        let stacked = VStack(alignment: .leading, spacing: 2) {
+            ForEach(lines, id: \.self) { line in
+                Text(line)
+                    .font(.body.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
-            .padding(.top, 8)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("insights-quick-line")
+        }
+        if isSplit, lines.count == 2 {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) {
+                    Text(lines[0])
+                    Spacer(minLength: 0)
+                    Text(lines[1])
+                }
+                .font(.body.weight(.medium))
+                .lineLimit(1)
+                stacked
+            }
+        } else {
+            stacked
         }
     }
 
     // MARK: Details
 
-    private func details(_ recap: PeriodRecap, facts: [String], wording: RecapWording?) -> some View {
-        DisclosureGroup(isExpanded: $showsDetails) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(wording?.paragraph(for: recap) ?? RecapText.summary(for: recap))
-                    .font(.subheadline)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("insights-summary-text")
-                if isWriting {
-                    Label(L10n.isZh ? "正在撰写小结…" : "Writing your summary…", systemImage: "sparkles")
-                        .font(.caption)
-                        .foregroundStyle(themeColor)
-                        .symbolEffect(.pulse, options: .repeating)
-                }
-                // The key numbers at a glance; the graph below has the rest.
-                HStack(spacing: 8) {
-                    ForEach(RecapText.tiles(for: recap), id: \.label) { tile in
-                        DetailTile(tile: tile)
-                    }
-                }
-                if recap.laterThisMonth > .zero {
-                    Text(L10n.isZh ? "另有 \(RecapText.money(recap.laterThisMonth)) 记在本月稍后日期，到那天才计入。"
-                                   : "Plus \(RecapText.money(recap.laterThisMonth)) dated later this month, counted once that day comes.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if wording?.isFromModel == true {
-                    Text(L10n.isZh ? "最后一句由 Apple 智能在本机撰写，可能出错。"
-                                   : "The last sentence was written on this device by Apple Intelligence. AI can make mistakes.")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
+    private var detailsButton: some View {
+        Button {
+            withAnimation(.snappy) { state.showsDetails.toggle() }
+        } label: {
+            HStack(spacing: 4) {
+                Text(L10n.isZh ? "详情" : "Details")
+                Image(systemName: "chevron.right")
+                    .imageScale(.small)
+                    .rotationEffect(.degrees(state.showsDetails ? 90 : 0))
             }
-            .padding(.top, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(themeColor)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L10n.isZh ? "详情" : "Details")
+        .accessibilityValue(state.showsDetails ? (L10n.isZh ? "已展开" : "Expanded") : (L10n.isZh ? "已收起" : "Collapsed"))
+    }
+
+    private func details(_ recap: PeriodRecap, facts: [String]) -> some View {
+        DisclosureGroup(isExpanded: $state.showsDetails) {
+            GlanceDetails(recap: recap, state: state, themeColor: themeColor)
+                .padding(.top, 10)
         } label: {
             Text(L10n.isZh ? "详情" : "Details")
                 .font(.subheadline.weight(.semibold))
@@ -177,17 +191,72 @@ struct InsightsGlanceCard: View {
     /// words at once, then the model's once written.
     private func loadWording(for recap: PeriodRecap, facts: [String]) async {
         if let cached = RecapWording.cached(for: recap, facts: facts) {
-            wording = cached
+            state.wording = cached
             return
         }
-        isWriting = ReceiptIntelligenceStatus.current == .ready
+        state.isWriting = ReceiptIntelligenceStatus.current == .ready
         let made = await RecapWording.make(for: recap, facts: facts)
         guard !Task.isCancelled else { return }
         withAnimation(.easeInOut) {
-            wording = made
-            isWriting = false
+            state.wording = made
+            state.isWriting = false
         }
         made.store(for: recap)
+    }
+}
+
+/// What the glance card shows. Insights keeps it, so an open Details stays
+/// open when an iPhone Duo folds.
+struct GlanceState {
+    var showsDetails = false
+    var wording: RecapWording?
+    var isWriting = false
+}
+
+/// The full summary and the key numbers behind Details.
+struct GlanceDetails: View {
+    let recap: PeriodRecap
+    let state: GlanceState
+    let themeColor: Color
+
+    /// Words written for other facts are never shown.
+    private var wording: RecapWording? {
+        state.wording.flatMap { $0.factsSignature == RecapWording.signature(for: RecapText.facts(for: recap)) ? $0 : nil }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(wording?.paragraph(for: recap) ?? RecapText.summary(for: recap))
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("insights-summary-text")
+            if state.isWriting {
+                Label(L10n.isZh ? "正在撰写小结…" : "Writing your summary…", systemImage: "sparkles")
+                    .font(.caption)
+                    .foregroundStyle(themeColor)
+                    .symbolEffect(.pulse, options: .repeating)
+            }
+            // The key numbers at a glance; the graph below has the rest.
+            HStack(spacing: 8) {
+                ForEach(RecapText.tiles(for: recap), id: \.label) { tile in
+                    DetailTile(tile: tile)
+                }
+            }
+            if recap.laterThisMonth > .zero {
+                Text(L10n.isZh ? "另有 \(RecapText.money(recap.laterThisMonth)) 记在本月稍后日期，到那天才计入。"
+                               : "Plus \(RecapText.money(recap.laterThisMonth)) dated later this month, counted once that day comes.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if wording?.isFromModel == true {
+                Text(L10n.isZh ? "最后一句由 Apple 智能在本机撰写，可能出错。"
+                               : "The last sentence was written on this device by Apple Intelligence. AI can make mistakes.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -225,6 +294,8 @@ struct RankingList: View {
     let selectedRange: InsightTimeRange // 关键：新类型
     @Binding var selectedCategoryName: String?
     let cardBackground: Color
+    /// A picked category lists the whole period instead of its last three days.
+    var listsWholePeriod = false
 
     var categoryStats: [(name: String, displayName: String, total: Double, color: Color)] {
         let grouped = Dictionary(grouping: expenses, by: { $0.category })
@@ -255,6 +326,7 @@ struct RankingList: View {
                         selectedRange: selectedRange,
                         isSelected: selectedCategoryName == item.name,
                         cardBackground: cardBackground,
+                        listsWholePeriod: listsWholePeriod,
                         onTap: {
                             withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) {
                                 selectedCategoryName = (selectedCategoryName == item.name) ? nil : item.name
@@ -277,12 +349,13 @@ struct CategoryRankingRow: View {
     let selectedRange: InsightTimeRange // 关键：新类型
     let isSelected: Bool
     let cardBackground: Color
+    var listsWholePeriod = false
     let onTap: () -> Void
     
     var transactions: [Expense] {
         if !isSelected { return [] }
         let filtered = expenses.filter { $0.category == item.name }.sorted { $0.date > $1.date }
-        if filtered.isEmpty { return [] }
+        if filtered.isEmpty || listsWholePeriod { return filtered }
         let maxDate = filtered.first!.date
         let calendar = Calendar.current
         guard let startDate = calendar.date(byAdding: .day, value: -2, to: maxDate) else { return filtered }

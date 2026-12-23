@@ -5,6 +5,7 @@ import SwiftData
 struct ActivitySection: View {
     @Binding var currentMonth: Date
     @Binding var selectedDate: Date?
+    @Binding var showsMonthPicker: Bool
     let expenses: [Expense]
     let themeColor: Color
     let cardBackground: Color
@@ -23,6 +24,7 @@ struct ActivitySection: View {
             CalendarView(
                 currentMonth: $currentMonth,
                 selectedDate: $selectedDate,
+                showsMonthPicker: $showsMonthPicker,
                 expenses: expenses,
                 themeColor: themeColor,
                 cardBackground: cardBackground,
@@ -44,13 +46,15 @@ struct ActivitySection: View {
 struct CalendarView: View {
     @Binding var currentMonth: Date
     @Binding var selectedDate: Date?
+    @Binding var showsMonthPicker: Bool
     let expenses: [Expense]
     let themeColor: Color
     let cardBackground: Color
     var isBudgetEnabled: Bool
     var budgetAmount: Double
+    /// Lower rows where a month of six weeks has to fit on a page.
+    var isCompact = false
     @State private var cachedExpenses: [Date: Double] = [:]
-    @State private var showMonthPicker = false
 
     var colorBenchmark: Double {
         let dailyTotals = cachedExpenses.values.filter { $0 > 0 }.sorted()
@@ -65,7 +69,7 @@ struct CalendarView: View {
             HStack {
                 Button(action: {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    showMonthPicker = true
+                    showsMonthPicker = true
                 }) {
                     HStack(spacing: 6) {
                         Text(currentMonth.formatted(.dateTime.year().month()))
@@ -102,7 +106,7 @@ struct CalendarView: View {
             .padding(.top, 4)
 
             let days = currentMonth.getAllDays()
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: 10) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: isCompact ? 6 : 10) {
                 ForEach(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], id: \.self) { day in
                     Text(day).font(.caption2).fontWeight(.bold).foregroundStyle(.secondary)
                 }
@@ -135,7 +139,7 @@ struct CalendarView: View {
                                 Spacer().frame(height: 4)
                             }
                         }
-                        .frame(height: 40)
+                        .frame(height: isCompact ? 36 : 40)
                         .frame(maxWidth: .infinity)
                         .background {
                             if isSelected {
@@ -188,9 +192,6 @@ struct CalendarView: View {
                         else { changeMonth(by: -1) }
                     }
             )
-        }
-        .sheet(isPresented: $showMonthPicker) {
-            InsightsMonthYearPicker(selection: $currentMonth, themeColor: themeColor, isPresented: $showMonthPicker)
         }
         .task(id: currentMonth) { await recalculateExpenses() }
         .task(id: expenses) { await recalculateExpenses() }
