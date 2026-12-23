@@ -19,9 +19,11 @@ struct SpendingTrendChart: View {
     @State private var selectedAmount: Double?
 
     struct TrendPoint: Identifiable {
-        let id = UUID()
         let date: Date
         let amount: Double
+        /// One point a day or month. A new identity at every redraw would
+        /// replace the whole line.
+        var id: Date { date }
     }
 
     var currentGranularity: Calendar.Component {

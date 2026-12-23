@@ -53,17 +53,41 @@ final class InsightsPagesTests: XCTestCase {
     }
 
     func testCalendarRows() {
-        XCTAssertEqual(InsightsPages.weeks(in: day(2026, 12, 23)), 5)
-        XCTAssertEqual(InsightsPages.weeks(in: day(2026, 8, 1)), 6, "Starts on a Saturday")
-        XCTAssertEqual(InsightsPages.weeks(in: day(2026, 2, 1)), 4, "28 days from a Sunday")
+        XCTAssertEqual(calendar.weekRows(in: day(2026, 12, 23)), 5)
+        XCTAssertEqual(calendar.weekRows(in: day(2026, 8, 1)), 6, "Starts on a Saturday")
+        XCTAssertEqual(calendar.weekRows(in: day(2026, 2, 1)), 4, "28 days from a Sunday")
     }
 
     /// Going back to Trends starts over, as it did when Trends kept its own
     /// choice; folding the phone does not.
-    func testTrendsBeginWithThisMonth() {
-        let choice = TrendsChoice()
-        XCTAssertEqual(choice.timeRange, .thisMonth)
-        XCTAssertNil(choice.categoryName)
-        XCTAssertFalse(choice.showsMonthPicker)
+    func testComingBackToTrendsStartsWithThisMonth() {
+        var choice = InsightsChoice()
+        choice.trends.timeRange = .thisYear
+        choice.trends.categoryName = "Food"
+        choice.tab = .trends
+        XCTAssertEqual(choice.trends.timeRange, .thisYear, "It was open already")
+        choice.tab = .activity
+        XCTAssertEqual(choice.trends.timeRange, .thisYear, "Nothing changes while it slides away")
+        choice.tab = .trends
+        XCTAssertEqual(choice.trends.timeRange, .thisMonth)
+        XCTAssertNil(choice.trends.categoryName)
+    }
+
+    func testACategoryStaysPickedWhileThePeriodHasIt() {
+        var trends = TrendsChoice()
+        trends[in: ["Food", "Grocery"]] = "Grocery"
+        XCTAssertEqual(trends[in: ["Food", "Grocery"]], "Grocery")
+        XCTAssertNil(trends[in: ["Food"]], "Nothing of it in this period")
+        XCTAssertEqual(trends[in: ["Grocery"]], "Grocery", "Back again")
+        trends[in: ["Grocery"]] = nil
+        XCTAssertNil(trends.categoryName)
+    }
+
+    /// A redraw must recognize its points, or the whole line is replaced.
+    func testTrendPointsKeepTheirIdentity() {
+        let all = [expense(5, "Food", day(2026, 12, 4)), expense(7, "Grocery", day(2026, 12, 9))]
+        let first = SpendingTrendChart.points(for: all, granularity: .day), again = SpendingTrendChart.points(for: all, category: "Food", granularity: .day)
+        XCTAssertEqual(first.map(\.id), again.map(\.id))
+        XCTAssertEqual(Set(first.map(\.id)).count, first.count)
     }
 }

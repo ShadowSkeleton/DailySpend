@@ -178,7 +178,7 @@ struct InsightsGlanceCard: View {
 
     private func details(_ recap: PeriodRecap, facts: [String]) -> some View {
         DisclosureGroup(isExpanded: $state.showsDetails) {
-            GlanceDetails(recap: recap, state: state, themeColor: themeColor)
+            GlanceDetails(recap: recap, savedWording: state.wording, isWriting: state.isWriting, themeColor: themeColor)
                 .padding(.top, 10)
         } label: {
             Text(L10n.isZh ? "详情" : "Details")
@@ -216,12 +216,13 @@ struct GlanceState {
 /// The full summary and the key numbers behind Details.
 struct GlanceDetails: View {
     let recap: PeriodRecap
-    let state: GlanceState
+    let savedWording: RecapWording?
+    let isWriting: Bool
     let themeColor: Color
 
     /// Words written for other facts are never shown.
     private var wording: RecapWording? {
-        state.wording.flatMap { $0.factsSignature == RecapWording.signature(for: RecapText.facts(for: recap)) ? $0 : nil }
+        savedWording.flatMap { $0.factsSignature == RecapWording.signature(for: RecapText.facts(for: recap)) ? $0 : nil }
     }
 
     var body: some View {
@@ -230,7 +231,7 @@ struct GlanceDetails: View {
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("insights-summary-text")
-            if state.isWriting {
+            if isWriting {
                 Label(L10n.isZh ? "正在撰写小结…" : "Writing your summary…", systemImage: "sparkles")
                     .font(.caption)
                     .foregroundStyle(themeColor)

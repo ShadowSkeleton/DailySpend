@@ -83,7 +83,8 @@ extension EnvironmentValues {
 
 extension View {
     /// Tells everything inside how the phone is held. Without the switch
-    /// nothing is read, and every device keeps today's layout.
+    /// nothing is read, and every device keeps today's layout. The switch can't
+    /// change while the app runs, so neither branch ever replaces the other.
     @ViewBuilder
     func readsDevicePosture() -> some View {
         if DuoFeatures.twoPages {

@@ -8,8 +8,7 @@ struct InsightsPages: View {
     let budget: Money?
     let isBudgetEnabled: Bool
     let budgetAmount: Double
-    @Binding var tab: InsightTab
-    @Binding var trends: TrendsChoice
+    @Binding var choice: InsightsChoice
     @Binding var glance: GlanceState
     @Binding var currentMonth: Date
     @Binding var selectedDate: Date?
@@ -18,36 +17,58 @@ struct InsightsPages: View {
     let cardBackground: Color
 
     /// Without a navigation bar the pages begin at the very top of the screen.
-    private static let top: CGFloat = 28
+    static let top: CGFloat = 28
 
     var body: some View {
         let now = Date()
-        let shown = expenses.filter { trends.timeRange.contains($0.date, now: now) }
-        // A category picked in another period may have nothing in this one.
-        let category = trends.categoryName.flatMap { name in shown.contains { $0.category == name } ? name : nil }
+        let shown = expenses.filter { choice.trends.timeRange.contains($0.date, now: now) }
+        let categories = Set(shown.map(\.category))
         FoldAwarePanes {
-            first(shown, category: category)
+            InsightsMonthPage(expenses: expenses, shown: shown, budget: budget, isBudgetEnabled: isBudgetEnabled, budgetAmount: budgetAmount,
+                              choice: $choice, category: choice.trends[in: categories], glance: $glance,
+                              currentMonth: $currentMonth, selectedDate: $selectedDate, showsCalendarMonthPicker: $showsCalendarMonthPicker,
+                              themeColor: themeColor, cardBackground: cardBackground)
         } secondary: {
-            second(shown, category: category)
+            InsightsSpendingPage(expenses: expenses, shown: shown, categoryBudgets: categoryBudgets, budget: budget, isBudgetEnabled: isBudgetEnabled,
+                                 tab: choice.tab, timeRange: choice.trends.timeRange, category: $choice.trends[in: categories],
+                                 glance: glance, selectedDate: selectedDate,
+                                 themeColor: themeColor, cardBackground: cardBackground)
         }
     }
+}
 
-    // MARK: The month, and where it went over time
+// MARK: - The month, and where it went over time
 
-    private func first(_ shown: [Expense], category: String?) -> some View {
+private struct InsightsMonthPage: View {
+    let expenses: [Expense]
+    /// Those of the picked period.
+    let shown: [Expense]
+    let budget: Money?
+    let isBudgetEnabled: Bool
+    let budgetAmount: Double
+    @Binding var choice: InsightsChoice
+    let category: String?
+    @Binding var glance: GlanceState
+    @Binding var currentMonth: Date
+    @Binding var selectedDate: Date?
+    @Binding var showsCalendarMonthPicker: Bool
+    let themeColor: Color
+    let cardBackground: Color
+
+    var body: some View {
         GeometryReader { page in
             ScrollView {
                 VStack(spacing: 14) {
-                    title
+                    InsightsPageTitle(tab: $choice.tab, themeColor: themeColor)
                     InsightsGlanceCard(expenses: expenses, budget: budget, themeColor: themeColor, state: $glance, isSplit: true)
-                    if tab == .trends {
-                        PeriodPicker(choice: $trends, themeColor: themeColor, isOneLine: true)
+                    if choice.tab == .trends {
+                        PeriodPicker(choice: $choice.trends, themeColor: themeColor, isOneLine: true)
                         if !shown.isEmpty {
                             SpendingTrendChart(
                                 expenses: shown,
-                                timeRange: trends.timeRange,
+                                timeRange: choice.trends.timeRange,
                                 summary: PeriodRecap.make(records: expenses.filter { category == nil || $0.category == category }.map(\.spendingRecord),
-                                                          period: trends.timeRange.summaryPeriod(), budget: nil),
+                                                          period: choice.trends.timeRange.summaryPeriod(), budget: nil),
                                 cardBackground: cardBackground,
                                 themeColor: themeColor,
                                 categoryName: category,
@@ -64,11 +85,11 @@ struct InsightsPages: View {
                             cardBackground: cardBackground,
                             isBudgetEnabled: isBudgetEnabled,
                             budgetAmount: budgetAmount,
-                            isCompact: Self.weeks(in: currentMonth) > 5
+                            isCompact: Calendar.current.weekRows(in: currentMonth) > 5
                         )
                     }
                 }
-                .padding(.top, Self.top)
+                .padding(.top, InsightsPages.top)
                 .padding(.bottom, 16)
                 // The chart takes what the page has left. Larger text scrolls.
                 .frame(minHeight: page.size.height, alignment: .top)
@@ -76,8 +97,13 @@ struct InsightsPages: View {
             .scrollBounceBehavior(.basedOnSize)
         }
     }
+}
 
-    private var title: some View {
+private struct InsightsPageTitle: View {
+    @Binding var tab: InsightTab
+    let themeColor: Color
+
+    var body: some View {
         HStack(spacing: 16) {
             Text(L10n.insights)
                 .font(.largeTitle.bold())
@@ -90,21 +116,30 @@ struct InsightsPages: View {
         }
         .padding(.horizontal, 20)
     }
+}
 
-    /// How many rows the calendar needs.
-    static func weeks(in month: Date, calendar: Calendar = .current) -> Int {
-        guard let first = calendar.dateInterval(of: .month, for: month)?.start,
-              let days = calendar.range(of: .day, in: .month, for: month)?.count else { return 5 }
-        return (calendar.component(.weekday, from: first) - 1 + days + 6) / 7
-    }
+// MARK: - What it was spent on
 
-    // MARK: What it was spent on
+private struct InsightsSpendingPage: View {
+    let expenses: [Expense]
+    /// Those of the picked period.
+    let shown: [Expense]
+    let categoryBudgets: [CategoryBudget]
+    let budget: Money?
+    let isBudgetEnabled: Bool
+    let tab: InsightTab
+    let timeRange: InsightTimeRange
+    @Binding var category: String?
+    let glance: GlanceState
+    let selectedDate: Date?
+    let themeColor: Color
+    let cardBackground: Color
 
-    private func second(_ shown: [Expense], category: String?) -> some View {
+    var body: some View {
         ScrollView {
             VStack(spacing: 20) {
                 if glance.showsDetails, let recap = InsightsGlanceCard.recap(of: expenses, budget: budget) {
-                    GlanceDetails(recap: recap, state: glance, themeColor: themeColor)
+                    GlanceDetails(recap: recap, savedWording: glance.wording, isWriting: glance.isWriting, themeColor: themeColor)
                         .padding(20)
                         .background(cardBackground, in: RoundedRectangle(cornerRadius: 20))
                         .shadow(color: .black.opacity(0.06), radius: 12, x: 0, y: 6)
@@ -117,16 +152,15 @@ struct InsightsPages: View {
                                   themeColor: themeColor,
                                   cardBackground: cardBackground)
                 } else if shown.isEmpty {
-                    ContentUnavailableView(L10n.noDataFor + trends.timeRange.displayName, systemImage: "chart.xyaxis.line")
+                    ContentUnavailableView(L10n.noDataFor + timeRange.displayName, systemImage: "chart.xyaxis.line")
                         .padding(.top, 40)
                 } else {
-                    let picked = Binding(get: { category }, set: { trends.categoryName = $0 })
                     InteractivePieChart(
                         expenses: shown,
                         categoryBudgets: categoryBudgets,
                         isBudgetEnabled: isBudgetEnabled,
-                        selectedRange: trends.timeRange,
-                        selectedCategoryName: picked,
+                        selectedRange: timeRange,
+                        selectedCategoryName: $category,
                         themeColor: themeColor,
                         cardBackground: cardBackground
                     )
@@ -134,15 +168,23 @@ struct InsightsPages: View {
                         expenses: shown,
                         categoryBudgets: categoryBudgets,
                         isBudgetEnabled: isBudgetEnabled,
-                        selectedRange: trends.timeRange,
-                        selectedCategoryName: picked,
+                        selectedRange: timeRange,
+                        selectedCategoryName: $category,
                         cardBackground: cardBackground,
                         listsWholePeriod: true
                     )
                 }
             }
-            .padding(.top, Self.top)
+            .padding(.top, InsightsPages.top)
             .padding(.bottom, 16)
         }
+    }
+}
+
+extension Calendar {
+    /// How many rows a month needs in a calendar whose weeks begin on Sunday.
+    func weekRows(in month: Date) -> Int {
+        guard let first = dateInterval(of: .month, for: month)?.start, let days = range(of: .day, in: .month, for: month)?.count else { return 5 }
+        return (component(.weekday, from: first) - 1 + days + 6) / 7
     }
 }

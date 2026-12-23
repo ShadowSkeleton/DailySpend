@@ -103,6 +103,22 @@ struct TrendsChoice {
     /// The month in the month navigation.
     var navigationDate = Date()
     var showsMonthPicker = false
+
+    /// The picked category, if it is one of those spent on in the period. One
+    /// picked in another period may have nothing in this one.
+    subscript(in categories: Set<String>) -> String? {
+        get { categoryName.flatMap { categories.contains($0) ? $0 : nil } }
+        set { categoryName = newValue }
+    }
+}
+
+/// Which half of Insights is open, and what is picked in it.
+struct InsightsChoice {
+    var tab: InsightTab = .trends {
+        // Coming back to Trends starts with this month again.
+        didSet { if tab == .trends, oldValue != .trends { trends = TrendsChoice() } }
+    }
+    var trends = TrendsChoice()
 }
 
 // MARK: - Insights View (主视图)
@@ -111,8 +127,7 @@ struct InsightsView: View {
     @Query private var categoryBudgets: [CategoryBudget]
 
     var themeColor: Color
-    @State private var selectedTab: InsightTab = .trends
-    @State private var trends = TrendsChoice()
+    @State private var choice = InsightsChoice()
 
     @State private var currentMonth = Date()
     @State private var selectedDate: Date? = Date()
@@ -127,20 +142,12 @@ struct InsightsView: View {
 
     private var budget: Money? { isBudgetEnabled && budgetAmount > 0 ? Money(budgetAmount) : nil }
 
-    /// Coming back to Trends starts with this month again.
-    private var tab: Binding<InsightTab> {
-        Binding(get: { selectedTab }, set: { tab in
-            if tab == .trends, selectedTab != .trends { trends = TrendsChoice() }
-            selectedTab = tab
-        })
-    }
-
     var body: some View {
         Group {
             if posture == .openFlat {
                 InsightsPages(expenses: expenses, categoryBudgets: categoryBudgets, budget: budget,
                               isBudgetEnabled: isBudgetEnabled, budgetAmount: budgetAmount,
-                              tab: tab, trends: $trends, glance: $glance,
+                              choice: $choice, glance: $glance,
                               currentMonth: $currentMonth, selectedDate: $selectedDate,
                               showsCalendarMonthPicker: $showsCalendarMonthPicker,
                               themeColor: themeColor, cardBackground: cardBackground)
@@ -156,11 +163,11 @@ struct InsightsView: View {
             if selectedDate == nil { selectedDate = Date() }
             currentMonth = Date()
         }
-        .onDisappear { trends.categoryName = nil }
-        .sheet(isPresented: $trends.showsMonthPicker) {
+        .onDisappear { choice.trends.categoryName = nil }
+        .sheet(isPresented: $choice.trends.showsMonthPicker) {
             // 引用自 InsightsActivity.swift (我们复用那个选择器)
-            InsightsMonthYearPicker(selection: $trends.navigationDate, themeColor: themeColor, isPresented: $trends.showsMonthPicker)
-                .onDisappear { withAnimation { trends.timeRange = .customMonth(trends.navigationDate) } }
+            InsightsMonthYearPicker(selection: $choice.trends.navigationDate, themeColor: themeColor, isPresented: $choice.trends.showsMonthPicker)
+                .onDisappear { withAnimation { choice.trends.timeRange = .customMonth(choice.trends.navigationDate) } }
         }
         .sheet(isPresented: $showsCalendarMonthPicker) {
             InsightsMonthYearPicker(selection: $currentMonth, themeColor: themeColor, isPresented: $showsCalendarMonthPicker)
@@ -175,26 +182,26 @@ struct InsightsView: View {
                     .padding(.top, 16)
 
                 // Tab 切换器 (引用自 InsightsAnalysis.swift)
-                CustomTabSwitcher(selectedTab: tab, themeColor: themeColor)
+                CustomTabSwitcher(selectedTab: $choice.tab, themeColor: themeColor)
                     .padding(.horizontal)
 
                 contentView
             }
             .padding(.bottom, 30)
-            .animation(.spring(response: 0.4, dampingFraction: 0.8), value: selectedTab)
+            .animation(.spring(response: 0.4, dampingFraction: 0.8), value: choice.tab)
         }
     }
 
     @ViewBuilder
     private var contentView: some View {
-        if selectedTab == .trends {
+        if choice.tab == .trends {
             TrendsSection(
                 expenses: expenses,
                 categoryBudgets: categoryBudgets,
                 isBudgetEnabled: isBudgetEnabled,
                 cardBackground: cardBackground,
                 themeColor: themeColor,
-                choice: $trends
+                choice: $choice.trends
             )
             .transition(.move(edge: .leading).combined(with: .opacity))
         } else {
