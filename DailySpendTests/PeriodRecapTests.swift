@@ -247,6 +247,12 @@ final class PeriodRecapTests: XCTestCase {
         XCTAssertTrue(RecapText.isSafeInsight("Food is where your money went.", for: first))
         XCTAssertFalse(RecapText.isSafeInsight("Food is up this month.", for: first))
         XCTAssertTrue(RecapText.isSafeInsight("购物支出的减少是主要原因。", for: month))
+        // In the language of the summary around it.
+        XCTAssertTrue(RecapText.isInLanguage(ofChinese: true, "购物支出的减少是主要原因。"))
+        XCTAssertTrue(RecapText.isInLanguage(ofChinese: true, "在 Costco 的支出最多。"))
+        XCTAssertFalse(RecapText.isInLanguage(ofChinese: true, "Your spending on home supplies increased most, while supermarket/杂货 spending remains steady."))
+        XCTAssertFalse(RecapText.isInLanguage(ofChinese: false, "购物支出的减少是主要原因。"))
+        XCTAssertTrue(RecapText.isInLanguage(ofChinese: false, "Most of the drop came from Shopping."))
         XCTAssertFalse(RecapText.isSafeInsight("购物支出增加了。", for: month))
     }
 
