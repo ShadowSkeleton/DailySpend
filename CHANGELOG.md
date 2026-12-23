@@ -3,6 +3,36 @@
 Versions as submitted to the App Store. Build numbers are the ones uploaded to
 App Store Connect; check there for what is actually live.
 
+## 2.0.2 (19)
+
+Scanning reads dishes better. Needs Apple Intelligence, except where noted.
+
+### Improved
+
+- **Add-ons stay with their dish.** "Extra Noodles 2.50" and "Soft Egg 2.00"
+  under a noodle soup are part of its price in By Item, and "No Cilantro" isn't
+  a dish. This also works on receipts in Chinese and on ones that only indent
+  their add-ons.
+- **Two of a dish are two.** "2x Cheeseburger 25.98" becomes two lines of 12.99,
+  also when the 2 is in a column of its own, printed after the name, or left out
+  by text recognition.
+- **A second look before a second photo.** Where a quantity or price wasn't
+  read, or the numbers don't add up, DailySpend looks at that part of the same
+  photo again, up close.
+- **Fees and money off are counted.** Packing and delivery fees, a member
+  discount, or two taxes explain the total when they add up to it to the cent.
+- **Prices without cents** (¥38) are now checked like any others.
+- A receipt in another currency no longer suggests scanning again only for that.
+
+### Fixed
+
+- **Budgets, item prices, tax, and tips keep what you type**, as New Expense has
+  since 2.0.1. Deleting digits from 1,234.5 until "1,2" was left could save 1.
+  This applies to every iPhone.
+
+A receipt can still be misread, mostly when print is faint or far away. Check the
+amount before saving. Saved expenses are not changed.
+
 ## 2.0.1 (18)
 
 ### Fixed

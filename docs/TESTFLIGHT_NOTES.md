@@ -1,5 +1,29 @@
 # DailySpend — TestFlight notes
 
+## Version 2.0.2 (19)
+
+Paste as "What to Test" for build 19 and confirm the uploaded build number in App Store Connect.
+
+> Scanning reads dishes better on iPhones with Apple Intelligence. Add-ons such as "Extra Noodles 2.50" are now part of their dish, "2x Burger 25.98" becomes two burgers you can give to two people, and fees and discounts are counted. If something wasn't read, DailySpend looks at the same photo again before you need to take another one.
+>
+> Please install over your current version; don't delete the app. Then:
+> 1. Check that your expense count and this month's total are the same as before.
+> 2. In Split Bill, choose By Item and scan a restaurant bill with add-ons and one with two or more of the same dish. Check each dish, its price, and the grand total.
+> 3. Scan a grocery receipt and a takeout receipt with a delivery fee or discount.
+> 4. In Settings, change your monthly budget, and in Split Bill type a tax and a custom tip. Each should stay exactly as typed.
+>
+> If a dish or amount is wrong, please send a photo of the receipt with card numbers covered.
+
+> 在支持 Apple 智能的 iPhone 上，扫描能更准确地识别菜品。“加面 2.50”这类加料会算进对应的菜，“2x 汉堡 25.98”会变成两份，可以分给两个人，打包费、配送费和优惠也会计入。如果有内容没读到，DailySpend 会先再看一遍同一张照片，不用急着重拍。
+>
+> 请直接覆盖安装，不要删除 App。然后：
+> 1. 确认支出笔数和本月总额与更新前一致。
+> 2. 在“分账”里选择“按项分账”，扫描一张有加料的餐厅账单，再扫描一张同一道菜点了多份的账单，核对每道菜、价格和总额。
+> 3. 扫描一张超市收据，以及一张有配送费或优惠的外卖收据。
+> 4. 在“设置”里修改每月预算，在“分账”里输入税费和自定义小费，数字应与输入的完全一致。
+>
+> 如果菜品或金额有误，请遮住卡号后把收据照片发给我们。
+
 ## Version 2.0.1 (18)
 
 Paste as "What to Test" for build 18 and confirm the uploaded build number in App Store Connect.
