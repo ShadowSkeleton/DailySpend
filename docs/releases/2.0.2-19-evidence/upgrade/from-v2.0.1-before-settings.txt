@@ -1,0 +1,7 @@
+budgetAmount=1234.5
+alertThreshold=75.25
+isBudgetEnabled=1
+notifyTime=
+dailyNotify=
+isAppLockEnabled=
+quickAddUsed=

@@ -252,7 +252,7 @@ struct SplitBillBasketView: View {
 
                 HStack(spacing: 2) {
                     Text(L10n.currencySymbol).font(.caption).foregroundStyle(.secondary)
-                    TextField("0", value: $newItemPrice, format: .number)
+                    NumberField("0", value: $newItemPrice)
                         .keyboardType(.decimalPad)
                         .focused($focusedField, equals: .itemPrice)
                         .frame(width: 64)
@@ -287,7 +287,7 @@ struct SplitBillBasketView: View {
                 Spacer()
                 HStack(spacing: 4) {
                     Text(L10n.currencySymbol).foregroundStyle(.secondary)
-                    TextField("0", value: $session.taxAmount, format: .number)
+                    NumberField("0", value: $session.taxAmount)
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
                         .focused($focusedField, equals: .tax)

@@ -1,4 +1,5 @@
 import ImageIO
+import os
 import XCTest
 @testable import DailySpend
 
@@ -349,7 +350,10 @@ final class ReceiptCashAndLimitsTests: XCTestCase {
             "10-group-dinner-service-charge": 93.89, "11-faded-deli": 22.29, "13-photo-hudson-lantern-bistro": 262.39,
             "14-photo-east-village-noodle-house": 120.69, "15-photo-brooklyn-harbor-grill": 199.25,
             "16-restaurant-tip-after-tax": 44.10, "17-chinese-cash-change": 110.60, "18-deli-cash-change": 18.51,
-            "19-cafe-exact-cash": 8.44
+            "19-cafe-exact-cash": 8.44, "20-noodles-add-ons": 58.87, "21-burgers-two-of-a-dish": 46.31,
+            "22-boba-toppings": 21.45, "23-barbecue-quantity-column": 152.08, "24-diner-quantity-after-name": 77.33,
+            "25-chinese-add-ons": 67, "26-chinese-takeout-fees": 81, "27-chinese-tea-whole-yuan": 57,
+            "28-chinese-pharmacy-name-above": 56.30, "29-grocery-price-below": 24.42, "30-chinese-member-discount": 190.80
         ]
         for name in expected.keys.sorted() + ["12-not-a-receipt"] {
             let lines = try await ReceiptReader.recognizeText(in: [try testReceipt(name)])
@@ -366,12 +370,16 @@ final class ReceiptCashAndLimitsTests: XCTestCase {
             await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in }
             return ReceiptDraft(source: .appleIntelligence)
         }, timeLimit: .milliseconds(300))
-        let start = ContinuousClock.now
-        let draft = try await ReceiptReader(modelReading: { try await model.extract(rows: $0) })
-            .read([try testReceipt("18-deli-cash-change")])
+        // Measured from when the model is asked: reading the photo first can
+        // take many seconds on a hosted Mac.
+        let asked = OSAllocatedUnfairLock<ContinuousClock.Instant?>(initialState: nil)
+        let draft = try await ReceiptReader(modelReading: { rows in
+            asked.withLock { $0 = .now }
+            return try await model.extract(rows: rows)
+        }).read([try testReceipt("18-deli-cash-change")])
         XCTAssertEqual(draft.source, .textRecognition)
         XCTAssertEqual(draft.amountToRecord, cents(1851))
-        XCTAssertLessThan(ContinuousClock.now - start, .seconds(15))
+        XCTAssertLessThan(ContinuousClock.now - (try XCTUnwrap(asked.withLock { $0 })), .seconds(15))
     }
 
     /// The model can end with a cancellation of its own. Only the person
@@ -472,6 +480,16 @@ final class ReceiptCashAndLimitsTests: XCTestCase {
         let now = try XCTUnwrap(ReceiptNumberParser.date(from: "2027-01-05"))
         let read = try XCTUnwrap(ReceiptNumberParser.date(from: "2024-12-28"))
         XCTAssertEqual(ReceiptDraft.groundedDate(read, in: ["12/28", "Total | 9.00"], now: now), ReceiptNumberParser.date(from: "2026-12-28"))
+    }
+
+    /// When the closer look takes too long, the rows are used as recognized.
+    func testACloserLookThatTakesTooLongIsSkipped() async throws {
+        let pages = try await ReceiptReader.recognize([try testReceipt("23-barbecue-quantity-column")])
+        let recognized = pages.flatMap { ReceiptItemTable(lines: $0.lines).rows }
+        let skipped = try await ReceiptReader.itemRows(of: pages, within: .zero)
+        XCTAssertEqual(skipped, recognized)
+        let looked = try await ReceiptReader.itemRows(of: pages, within: .seconds(60))
+        XCTAssertEqual(looked.count, recognized.count, "The same rows, with what was missed filled in")
     }
 
     private func testReceipt(_ name: String) throws -> ReceiptPage {

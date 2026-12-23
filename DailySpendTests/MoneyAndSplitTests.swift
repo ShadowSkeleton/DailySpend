@@ -638,7 +638,7 @@ final class MoneyAndSplitTests: XCTestCase {
     /// New Expense keeps the text as typed and reads the amount from it.
     func testTypedAmountsAreReadAsTyped() {
         let us = Locale(identifier: "en_US"), germany = Locale(identifier: "de_DE")
-        func read(_ text: String, _ locale: Locale) -> Double? { ExpenseAmountField.amount(from: text, locale: locale) }
+        func read(_ text: String, _ locale: Locale) -> Double? { NumberField.number(from: text, locale: locale) }
         // Every step of typing 45.67, then a leading separator.
         for (text, amount) in [("4", 4), ("45", 45), ("45.", 45), ("45.6", 45.6), ("45.67", 45.67), (".5", 0.5)] {
             XCTAssertEqual(read(text, us), amount, text)
@@ -649,18 +649,38 @@ final class MoneyAndSplitTests: XCTestCase {
         for (text, amount) in [("1,234.5", 1234.5), ("1,234", 1234), ("1,23", 123), ("1,2", 12), ("1,", 1)] {
             XCTAssertEqual(read(text, us), amount, text)
         }
+        // Pasted with a currency or with spaces.
+        for (text, amount) in [("$1,500", 1500), ("1500元", 1500), ("￥36", 36), (" 12.5 ", 12.5)] { XCTAssertEqual(read(text, us), amount, text) }
+        for space in [" ", "\u{00A0}", "\u{202F}"] { XCTAssertEqual(read("1\(space)234,56", Locale(identifier: "fr_FR")), 1234.56) }
+        for (text, amount) in [("$ 12.50", 12.5), ("1 234 567", 1_234_567), ("3.54.", 3.54), ("3..", 3)] { XCTAssertEqual(read(text, us), amount, text) }
         // Not a number: nothing can be saved, not even the part before it.
-        for text in ["", ".", "4.5.6", "1.002.34", "4.005.67"] { XCTAssertNil(read(text, us), text) }
+        for text in ["", ".", "..", "4.5.6", "1.002.34", "4.005.67", "3 50", "$5 $6", "12 3456"] { XCTAssertNil(read(text, us), text) }
+    }
+
+    /// The button must not appear before the keyboard, however late it comes.
+    func testTheHideKeyboardButtonWaitsForTheKeyboard() {
+        func delay(_ isFocused: Bool, _ isMoving: Bool, _ isUp: Bool) -> Duration {
+            SettledKeyboardButton.delay(isFocused: isFocused, isMoving: isMoving, isUp: isUp)
+        }
+        XCTAssertEqual(delay(true, false, false), .seconds(2), "Focused, and the keyboard hasn't begun")
+        XCTAssertEqual(delay(true, true, false), .seconds(2), "On its way up")
+        XCTAssertEqual(delay(true, false, true), .milliseconds(250), "Up")
+        XCTAssertEqual(delay(false, true, true), .seconds(2), "On its way down")
+        XCTAssertEqual(delay(false, false, true), .milliseconds(250), "Another field has the keyboard")
+        XCTAssertEqual(delay(false, false, false), .milliseconds(250), "Down")
     }
 
     func testShownAmountsKeepTheirCentsAndReadBackTheSame() {
-        XCTAssertEqual(ExpenseAmountField.text(for: nil), "")
-        XCTAssertEqual(ExpenseAmountField.text(for: 222.2, locale: Locale(identifier: "en_US")), "222.20")
+        XCTAssertEqual(NumberField.text(for: nil), "")
+        for (number, shown) in [(0, "0"), (500, "500"), (8.88, "8.88"), (12.5, "12.5"), (1500, "1,500")] {
+            XCTAssertEqual(NumberField.text(for: number, locale: Locale(identifier: "en_US")), shown, "Budgets, taxes, and tips look as they always did")
+        }
+        XCTAssertEqual(NumberField.text(for: 222.2, minimumFractionDigits: 2, locale: Locale(identifier: "en_US")), "222.20")
         for id in ["en_US", "zh_Hans_CN", "de_DE", "fr_FR", "de_CH", "en_IN", "pt_BR", "ar_EG"] {
             let locale = Locale(identifier: id)
             for amount in [0, 0.05, 4, 12.34, 999.99, 1234.5, 987_654.32] {
-                let shown = ExpenseAmountField.text(for: amount, locale: locale)
-                XCTAssertEqual(ExpenseAmountField.amount(from: shown, locale: locale), amount, "\(id) \(shown)")
+                let shown = NumberField.text(for: amount, minimumFractionDigits: 2, locale: locale)
+                XCTAssertEqual(NumberField.number(from: shown, locale: locale), amount, "\(id) \(shown)")
             }
         }
     }

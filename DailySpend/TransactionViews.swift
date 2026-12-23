@@ -29,6 +29,7 @@ struct AddExpenseView: View {
     @State private var showsDraftBanner = false
     @State private var hasAppeared = false
     @FocusState private var isInputActive: Bool
+    @State private var showsKeyboardButton = false
     @State private var quickText = ""
     /// Typing an amount scrolls the categories into view once per sheet.
     @State private var hasRevealedCategories = false
@@ -101,7 +102,7 @@ struct AddExpenseView: View {
                 // iOS releases that row can visually collide with the sticky
                 // Save button, leaving two unrelated controls in one target.
                 ToolbarItem(placement: .topBarTrailing) {
-                    if isInputActive {
+                    if showsKeyboardButton {
                         KeyboardDismissButton { isInputActive = false }
                     }
                 }
@@ -122,6 +123,7 @@ struct AddExpenseView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { isInputActive = true }
                 }
             }
+            .modifier(SettledKeyboardButton(isFocused: isInputActive, isShown: $showsKeyboardButton))
             .receiptScanning(scanner, themeColor: themeColor)
             .alert(L10n.isZh ? "无法保存支出" : "Couldn’t Save Expense", isPresented: $showSaveError) {
                 Button(L10n.ok, role: .cancel) { }
@@ -397,6 +399,7 @@ struct EditExpenseView: View {
     @State private var note: String
     @State private var date: Date
     @FocusState private var isInputActive: Bool
+    @State private var showsKeyboardButton = false
     @State private var frequency: RecurrenceFrequency
     @State private var showSaveError = false
     @State private var saveErrorMessage = ""
@@ -455,11 +458,12 @@ struct EditExpenseView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(L10n.cancel) { dismiss() }.tint(.primary) }
                 ToolbarItem(placement: .topBarTrailing) {
-                    if isInputActive {
+                    if showsKeyboardButton {
                         KeyboardDismissButton { isInputActive = false }
                     }
                 }
             }
+            .modifier(SettledKeyboardButton(isFocused: isInputActive, isShown: $showsKeyboardButton))
             .background(Color(.systemGroupedBackground))
             .alert(L10n.deleteExpenseTitle, isPresented: $showDeleteConfirmation) {
                 Button(L10n.cancel, role: .cancel) { }
@@ -562,40 +566,19 @@ struct EditExpenseView: View {
 /// The large amount entry used by Add and Edit. The currency symbol sits
 /// directly beside the number, matching Quick Split, instead of floating at
 /// the card's edge.
-///
-/// The field holds the text as typed and works the amount out from it, like
-/// Quick Split. A field bound to the number itself can redraw "4" as "4.00"
-/// while someone is still typing, on a slower or busy iPhone, and the next
-/// digits then land after the cents: 12.34 was saved as 1.00.
 struct ExpenseAmountField: View {
     @Binding var amount: Double?
     var isFocused: FocusState<Bool>.Binding
     let themeColor: Color
-    @State private var text = ""
-    /// The text the field last handed over, or showed when editing began.
-    @State private var lastTyped = ""
-
-    /// The amount changes in the same step as the text, so Save never uses an
-    /// older number than the one on screen.
-    private var typedText: Binding<String> {
-        Binding(get: { text }, set: { newText in
-            // When editing ends, the field hands over its text once more. That
-            // isn't typing, and mustn't undo an amount that Quick Add or a
-            // receipt has just filled in.
-            guard newText != lastTyped else { return }
-            lastTyped = newText
-            guard newText != text else { return }
-            text = newText
-            amount = Self.amount(from: newText)
-        })
-    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 2) {
             Text(L10n.currencySymbol)
                 .roundedNumFont(size: 36, weight: .bold)
                 .foregroundStyle(themeColor)
-            TextField("0", text: typedText)
+            // Prefilled and finished amounts always show their cents, like
+            // every other amount in the app ("222.20", not "222.2").
+            NumberField("0", value: $amount, minimumFractionDigits: 2)
                 .roundedNumFont(size: 64, weight: .heavy)
                 .keyboardType(.decimalPad)
                 .focused(isFocused)
@@ -608,51 +591,6 @@ struct ExpenseAmountField: View {
         .padding(.horizontal, 24)
         .contentShape(Rectangle())
         .onTapGesture { isFocused.wrappedValue = true }
-        .onAppear { if !isFocused.wrappedValue { text = Self.text(for: amount) } }
-        // Filled in by a receipt, Quick Add, or a split, not by typing here.
-        // Edit stores 0 for text that isn't a number, so nil and 0 are the same.
-        .onChange(of: amount) {
-            guard (amount ?? 0) != (Self.amount(from: text) ?? 0) else { return }
-            text = Self.text(for: amount)
-        }
-        .onChange(of: isFocused.wrappedValue) { _, focused in
-            if focused {
-                lastTyped = text
-            } else {
-                // "12.345" becomes the 12.35 that is shown, so it can be saved.
-                if let typed = amount { amount = Money(typed).amount }
-                text = Self.text(for: amount)
-            }
-        }
-    }
-
-    /// Prefilled and finished amounts always show their cents, like every
-    /// other amount in the app ("222.20", not "222.2"). `NumberFormatter`
-    /// follows Settings > Number Format, like the keypad and `amount(from:)`;
-    /// `.formatted` doesn't, and "57.50" could be read back as 5,750.
-    nonisolated static func text(for amount: Double?, locale: Locale = .autoupdatingCurrent) -> String {
-        guard let amount else { return "" }
-        let formatter = NumberFormatter()
-        formatter.locale = locale
-        formatter.numberStyle = .decimal
-        formatter.minimumFractionDigits = 2
-        formatter.maximumFractionDigits = 2
-        return formatter.string(from: NSNumber(value: amount)) ?? ""
-    }
-
-    /// Nil unless the whole text is a number, so "4.5.6" can't be saved as 4.5.
-    /// Digits deleted from "1,234.50" leave "1,23", which still means 123.
-    nonisolated static func amount(from text: String, locale: Locale = .autoupdatingCurrent) -> Double? {
-        var digits = text
-        if let grouping = locale.groupingSeparator, !grouping.isEmpty, grouping != locale.decimalSeparator {
-            digits = digits.replacingOccurrences(of: grouping, with: "")
-        }
-        // Some regions show and type other digits, such as ٤٥ for 45.
-        digits = String(digits.map { character in
-            guard let digit = character.wholeNumberValue, (0...9).contains(digit) else { return character }
-            return Character(String(digit))
-        })
-        return MoneyTextInput.parse(digits, locale: locale)
     }
 }
 

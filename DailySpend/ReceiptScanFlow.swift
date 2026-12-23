@@ -496,9 +496,13 @@ struct ReceiptDraftBanner: View {
         return themeColor
     }
 
-    /// A check failed on what was read, not just an older receipt date.
+    /// A check failed on what was read, not just an older receipt date or
+    /// another currency, which a new photo can't change.
     private var hasScanIssues: Bool {
-        draft.issues.contains { message(for: $0) != nil }
+        draft.issues.contains { issue in
+            if case .differentCurrency = issue { return false }
+            return message(for: issue) != nil
+        }
     }
 
     private var disclaimer: String {

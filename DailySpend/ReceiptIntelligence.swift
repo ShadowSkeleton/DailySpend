@@ -121,14 +121,17 @@ nonisolated struct ReceiptReader: ReceiptReading {
     /// Structures the rows; nil uses this device's model when it has one.
     /// Tests pass their own to check what happens when a model fails.
     var modelReading: (@Sendable (_ rows: [String]) async throws -> ReceiptDraft)?
+    /// The closer look before the model reads takes about a second.
+    var closerLookLimit: Duration = .seconds(8)
 
     func read(_ pages: [ReceiptPage]) async throws -> ReceiptDraft {
-        let lines = try await Self.recognizeText(in: pages)
-        let rows = lines.flatMap(ReceiptTextLayout.rows(from:))
-        guard !rows.isEmpty else { throw ReceiptReadingError.noText }
+        let recognized = try await Self.recognize(pages)
+        let lines = recognized.map(\.lines)
+        guard lines.contains(where: { !ReceiptTextLayout.rows(from: $0).isEmpty }) else { throw ReceiptReadingError.noText }
 
-        if let modelReading = modelReading ?? Self.deviceModelReading {
+        if let modelReading = modelReading ?? Self.deviceModelReading(of: recognized) {
             do {
+                let rows = try await Self.itemRows(of: recognized, within: closerLookLimit)
                 let draft = try await modelReading(rows)
                 #if DEBUG
                 Self.saveDebugLog(rows: rows, draft: draft)
@@ -151,10 +154,11 @@ nonisolated struct ReceiptReader: ReceiptReading {
         return ReceiptDraft(total: Money(total), source: .textRecognition)
     }
 
-    private static var deviceModelReading: (@Sendable ([String]) async throws -> ReceiptDraft)? {
+    private static func deviceModelReading(of pages: [RecognizedPage]) -> (@Sendable ([String]) async throws -> ReceiptDraft)? {
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *), ReceiptIntelligenceStatus.current == .ready {
-            return { try await ReceiptModelExtractor().extract(rows: $0) }
+            let extractor = ReceiptModelExtractor(lookAgain: { try await itemRows(of: pages, rereadingAmounts: true) })
+            return { try await extractor.extract(rows: $0) }
         }
         #endif
         return nil
@@ -196,9 +200,41 @@ nonisolated struct ReceiptReader: ReceiptReading {
         #endif
     }
 
+    /// The text found on one page, straightened, and what is needed to look
+    /// at the photo again.
+    struct RecognizedPage: Sendable {
+        let page: ReceiptPage
+        let lines: [ReceiptAmountParser.Line]
+        let angle: CGFloat
+    }
+
     /// Recognized, straightened text fragments for each page.
-    @concurrent
     static func recognizeText(in pages: [ReceiptPage]) async throws -> [[ReceiptAmountParser.Line]] {
+        try await recognize(pages).map(\.lines)
+    }
+
+    /// The rows a model reads: add-ons are marked, and quantities that text
+    /// recognition missed are filled in from the photo.
+    @concurrent
+    static func itemRows(of pages: [RecognizedPage], rereadingAmounts: Bool = false) async throws -> [String] {
+        try pages.flatMap { recognized in
+            try Task.checkCancellation()
+            return ReceiptSecondLook.rows(for: recognized.lines, page: recognized.page, angle: recognized.angle,
+                                          rereadingAmounts: rereadingAmounts)
+        }
+    }
+
+    /// As above, but when it takes too long the rows are used as recognized.
+    static func itemRows(of pages: [RecognizedPage], within limit: Duration) async throws -> [String] {
+        do {
+            return try await ReceiptTimeLimit.run(until: .now + limit) { try await itemRows(of: pages) }
+        } catch is ReceiptTimeLimit.Exceeded {
+            return pages.flatMap { ReceiptItemTable(lines: $0.lines).rows }
+        }
+    }
+
+    @concurrent
+    static func recognize(_ pages: [ReceiptPage]) async throws -> [RecognizedPage] {
         try pages.map { page in
             try Task.checkCancellation()
             let request = VNRecognizeTextRequest()
@@ -224,11 +260,13 @@ nonisolated struct ReceiptReader: ReceiptReading {
             let size = isSideways
                 ? CGSize(width: page.image.height, height: page.image.width)
                 : CGSize(width: page.image.width, height: page.image.height)
-            let angle = ReceiptSkew.angle(
+            let baselineAngle = ReceiptSkew.angle(
                 baselines: observations.map { (left: $0.bottomLeft, right: $0.bottomRight, height: $0.boundingBox.height) },
                 imageSize: size
             )
-            return ReceiptSkew.straighten(lines, angle: angle, imageSize: size)
+            let angle = ReceiptSkew.angle(aligning: lines, from: baselineAngle, imageSize: size)
+            let straight = ReceiptSkew.straighten(lines, angle: angle, imageSize: size)
+            return RecognizedPage(page: page, lines: ReceiptTextLayout.addingCents(to: straight), angle: angle)
         }
     }
 }
@@ -312,6 +350,9 @@ nonisolated struct ReceiptModelExtractor {
     var generate: (@Sendable (_ rows: [String], _ hint: String?) async throws -> ReceiptDraft)?
     /// Nil uses the limit for the receipt's length.
     var timeLimit: Duration?
+    /// The rows again after a closer look at the photo, for a reading that
+    /// doesn't check out. Nil reads the same rows twice.
+    var lookAgain: (@Sendable () async throws -> [String])?
 
     /// How long the model may take, both reads together. The longest test
     /// receipts, about 50 rows, need 10 seconds a read on a fast Mac, so long
@@ -326,13 +367,19 @@ nonisolated struct ReceiptModelExtractor {
         let first = try await ReceiptTimeLimit.run(until: deadline) { try await read(rows, nil) }
             .grounded(in: rows).reconciled()
         guard first.issueSeverity >= 2 else { return first }
-        // A reading that doesn't check out gets one more careful read, told
-        // what went wrong; whichever has fewer problems is kept. The first one
-        // stands if the second fails or the time runs out.
+        // A reading that doesn't check out gets one more careful read: of the
+        // amounts seen up close when they differ, or else of the same rows,
+        // told what went wrong. Whichever has fewer problems is kept. The first
+        // one stands if the second fails or the time runs out.
         try Task.checkCancellation()
         let hint = Self.hint(for: first)
-        let second = try? await ReceiptTimeLimit.run(until: deadline) { try await read(rows, hint) }
-            .grounded(in: rows).reconciled()
+        let lookAgain = lookAgain
+        let second = try? await ReceiptTimeLimit.run(until: deadline) {
+            if let closer = try? await lookAgain?(), closer != rows {
+                return try await read(closer, nil).grounded(in: closer).reconciled()
+            }
+            return try await read(rows, hint).grounded(in: rows).reconciled()
+        }
         try Task.checkCancellation()
         guard let second else { return first }
         return second.issueSeverity < first.issueSeverity ? second : first
@@ -401,10 +448,10 @@ extension ReceiptDraft {
             merchant: generated.merchant,
             date: ReceiptNumberParser.date(from: generated.date),
             currencyCode: generated.currencyCode,
-            items: generated.items.compactMap { item in
-                ReceiptNumberParser.money(from: item.price).map {
-                    LineItem(name: item.name, quantity: item.quantity, price: $0)
-                }
+            // A price that isn't a number stays 0 until the printed row fills
+            // it in; items still at 0 are left out.
+            items: generated.items.map { item in
+                LineItem(name: item.name, quantity: item.quantity, price: ReceiptNumberParser.money(from: item.price) ?? .zero)
             },
             subtotal: ReceiptNumberParser.money(from: generated.subtotal),
             discount: ReceiptNumberParser.money(from: generated.discount),

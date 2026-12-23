@@ -8,6 +8,8 @@ import AppKit
 import CoreImage
 
 struct Row {
+    /// Printed in a column of its own, left of every name.
+    var quantity: String?
     var left: String
     var middle = ""
     var right = ""
@@ -19,6 +21,7 @@ struct Receipt {
     let rows: [Row]
     var tilt: CGFloat = 0
     var faded = false
+    var quality = 0.82
 }
 
 func usd(_ cents: Int) -> String {
@@ -233,6 +236,109 @@ do {
     ], tilt: 0.01))
 }
 
+// MARK: - Add-ons and quantities (2.0.2)
+
+/// A dish or an add-on. `printed` is the quantity as this store prints it.
+struct Line {
+    var name: String
+    var cents: Int?
+    var printed = ""
+}
+
+/// Adds a receipt whose sums are figured out here.
+func addReceipt(_ file: String, header: [Row], _ lines: [Line], taxRate: Int? = nil, tipRate: Int? = nil, symbol: String = "",
+                tilt: CGFloat, row: (Line) -> Row, footer: ((Int) -> [Row])? = nil) {
+    func price(_ cents: Int) -> String { symbol + usd(cents) }
+    let subtotal = lines.reduce(0) { $0 + ($1.cents ?? 0) }
+    var end: [Row]
+    if let footer {
+        end = footer(subtotal)
+    } else {
+        let tax = percent(subtotal, taxRate ?? 0), tip = percent(subtotal, tipRate ?? 0)
+        end = [Row(left: "Subtotal", right: price(subtotal)), Row(left: "Tax", right: price(tax))]
+        if tip > 0 { end.append(Row(left: "Tip", right: price(tip))) }
+        end += [Row(left: "Total", right: price(subtotal + tax + tip)), Row(left: "Visa ****4021", right: price(subtotal + tax + tip)), center("Thank you!")]
+    }
+    receipts.append(Receipt(file: file, rows: header + lines.map(row) + end, tilt: tilt, quality: 0.6))
+}
+
+func leading(_ symbol: String = "") -> (Line) -> Row {
+    { Row(left: $0.printed + $0.name, right: $0.cents.map { symbol + usd($0) } ?? "") }
+}
+func inColumn(_ line: Line) -> Row { Row(quantity: line.printed, left: line.name, right: line.cents.map(usd) ?? "") }
+func afterName(_ line: Line) -> Row { Row(left: line.name, middle: line.printed, right: line.cents.map(usd) ?? "") }
+
+// 20 — Noodle shop: add-ons with and without a price under each dish.
+addReceipt("20-noodles-add-ons", header: [center("LUCKY BOWL NOODLES"), center("214 Mott St, New York NY"), Row(left: "12/19/2026", right: "7:20 PM")], [
+    Line(name: "Beef Noodle Soup", cents: 1550, printed: "1 "), Line(name: "   + Extra Noodles", cents: 250), Line(name: "   + Soft Egg", cents: 200), Line(name: "   + No Cilantro"),
+    Line(name: "Pork Dumplings", cents: 2190, printed: "2 "), Line(name: "   + Spicy"), Line(name: "Iced Lemon Tea", cents: 450, printed: "1 ")
+], taxRate: 888, tipRate: 1800, tilt: 0.015, row: leading())
+
+// 21 — Burger counter: "2x" before the name, add-ons without a plus sign.
+addReceipt("21-burgers-two-of-a-dish", header: [center("PATTY & RYE"), Row(left: "Order 58", right: "To Go"), Row(left: "12/19/2026", right: "12:44 PM")], [
+    Line(name: "Cheeseburger", cents: 2598, printed: "2x "), Line(name: "   Add Bacon", cents: 300), Line(name: "   No Onion"),
+    Line(name: "Curly Fries", cents: 495, printed: "1x "), Line(name: "Root Beer", cents: 885, printed: "3x ")
+], taxRate: 825, symbol: "$", tilt: -0.02, row: leading("$"))
+
+// 22 — Tea bar: sweetness and ice, which cost nothing, and paid toppings.
+addReceipt("22-boba-toppings", header: [center("PEARL LANE TEA"), Row(left: "12/20/2026", right: "3:05 PM"), Row(left: "Order #A32")], [
+    Line(name: "Oolong Milk Tea", cents: 1150, printed: "x2"), Line(name: "  Less Ice, 50% Sugar"), Line(name: "  Pudding", cents: 150),
+    Line(name: "Mango Green Tea", cents: 595, printed: "x1"), Line(name: "  No Ice"), Line(name: "  Lychee Jelly", cents: 75)
+], taxRate: 888, tilt: 0.01, row: afterName)
+
+// 23 — Korean barbecue: quantities in a column of their own.
+addReceipt("23-barbecue-quantity-column", header: [center("SEOUL EMBER BBQ"), Row(left: "Table 9", right: "Guests 4"), Row(left: "12/18/2026", right: "8:31 PM")], [
+    Line(name: "Short Rib", cents: 7800, printed: "2"), Line(name: "Bibimbap", cents: 1500, printed: "1"), Line(name: "  Add Egg", cents: 200),
+    Line(name: "Kimchi Pancake", cents: 1300, printed: "1"), Line(name: "Barley Tea", cents: 1000, printed: "4")
+], taxRate: 888, tipRate: 2000, tilt: 0.012, row: inColumn)
+
+// 24 — Diner: quantities between the name and the price.
+addReceipt("24-diner-quantity-after-name", header: [center("WAFFLE BARN"), Row(left: "Check 8810", right: "Booth 6"), Row(left: "12/20/2026", right: "9:12 AM")], [
+    Line(name: "Eggs Benedict", cents: 3300, printed: "2"), Line(name: "French Toast", cents: 1375, printed: "1"),
+    Line(name: "Drip Coffee", cents: 975, printed: "3"), Line(name: "Hash Browns", cents: 475, printed: "1")
+], taxRate: 825, tipRate: 1800, tilt: -0.012, row: afterName)
+
+// 25 — Chinese noodle shop: 加… costs extra, 不要… doesn't.
+addReceipt("25-chinese-add-ons", header: [center("巷口小面馆"), Row(left: "桌号 7", right: "2人"), Row(left: "2026-12-15", right: "18:22")], [
+    Line(name: "红油抄手", cents: 3600, printed: "2"), Line(name: "  不要辣"), Line(name: "担担面", cents: 1600, printed: "1"),
+    Line(name: "  加煎蛋", cents: 300), Line(name: "冰豆浆", cents: 1200, printed: "3")
+], tilt: 0.015, row: afterName) { [item("合计", $0), item("微信支付", $0), center("谢谢惠顾")] }
+
+// 26 — Chinese takeout: packing and delivery fees, and money off the total.
+addReceipt("26-chinese-takeout-fees", header: [center("蜀味小厨"), Row(left: "外卖订单 #36"), Row(left: "2026-12-16", right: "12:05")], [
+    Line(name: "宫保鸡丁饭", cents: 5600, printed: "x2"), Line(name: "酸辣土豆丝", cents: 1800, printed: "x1"), Line(name: "可乐", cents: 1000, printed: "x2")
+], tilt: -0.015, row: afterName) { [item("打包费", 400), item("配送费", 500), item("满减优惠", -1200), item("实付", $0 + 400 + 500 - 1200)] }
+
+// 27 — Tea shop that prints whole yuan, so no price has cents.
+addReceipt("27-chinese-tea-whole-yuan", header: [center("半糖茶铺"), Row(left: "取餐号 118"), Row(left: "2026-12-15", right: "14:30")], [
+    Line(name: "桂花乌龙", cents: 3200, printed: "x2"), Line(name: "  加椰果", cents: 400), Line(name: "芋泥鲜奶", cents: 2100, printed: "x1")
+], tilt: -0.015, row: { Row(left: $0.name, middle: $0.printed, right: $0.cents.map { "¥\($0 / 100)" } ?? "") }) {
+    [Row(left: "合计", right: "¥\($0 / 100)"), Row(left: "实付", right: "¥\($0 / 100)"), center("请尽快饮用")]
+}
+
+// 28 — Pharmacy that prints each name above its quantity and prices.
+receipts.append(Receipt(file: "28-chinese-pharmacy-name-above", rows: [
+    center("康宁大药房"), Row(left: "2026-12-14", right: "19:08"), Row(left: "数量", middle: "单价", right: "金额"),
+    Row(left: "维生素C片"), Row(left: "1", middle: "15.80", right: "15.80"),
+    Row(left: "创可贴"), Row(left: "3", middle: "6.90", right: "20.70"),
+    Row(left: "医用口罩"), Row(left: "2", middle: "9.90", right: "19.80"),
+    Row(left: "总金额", right: "56.30"), Row(left: "支付宝", right: "56.30"), center("祝您健康")
+], tilt: 0.012, quality: 0.6))
+
+// 29 — Grocery store: the weight or "3 @ 1.69" is printed under the name.
+receipts.append(Receipt(file: "29-grocery-price-below", rows: [
+    center("NORTHGATE FOODS"), Row(left: "12/15/2026", right: "5:10 PM"),
+    Row(left: "ORANGES"), Row(left: "  2.60 lb @ 1.49/lb", right: usd(387)), Row(left: "PASTA 1LB"), Row(left: "  3 @ 1.69", right: usd(507)),
+    item("OLIVE OIL", 1099), item("BAGELS 6CT", 449), item("SUBTOTAL", 2442), item("TAX", 0), item("TOTAL", 2442), item("DEBIT", 2442)
+], tilt: 0.015, quality: 0.6))
+
+// 30 — Hot pot: the amount due is the total less a member discount.
+do {
+    let lines = [Line(name: "番茄锅底", cents: 5800, printed: "1"), Line(name: "肥牛", cents: 9600, printed: "2"), Line(name: "鸭血", cents: 4200, printed: "3"), Line(name: "茶位费", cents: 1600, printed: "4")]
+    addReceipt("30-chinese-member-discount", header: [center("山城老火锅"), Row(left: "台号 A3", right: "4人"), Row(left: "2026-12-17", right: "20:14")],
+               lines, tilt: -0.012, row: afterName) { [item("消费合计", $0), item("会员折扣", -2120), item("应付金额", $0 - 2120), item("微信支付", $0 - 2120)] }
+}
+
 for receipt in receipts {
     let paperWidth: CGFloat = 760
     let rowHeight: CGFloat = 46
@@ -261,7 +367,10 @@ for receipt in receipts {
             text.draw(at: NSPoint(x: (paperWidth - text.size(withAttributes: attributes).width) / 2, y: y), withAttributes: attributes)
             continue
         }
-        (row.left as NSString).draw(at: NSPoint(x: 50, y: y), withAttributes: attributes)
+        if let quantity = row.quantity {
+            (quantity as NSString).draw(at: NSPoint(x: 50, y: y), withAttributes: attributes)
+        }
+        (row.left as NSString).draw(at: NSPoint(x: row.quantity == nil ? 50 : 125, y: y), withAttributes: attributes)
         if !row.middle.isEmpty {
             (row.middle as NSString).draw(at: NSPoint(x: paperWidth * 0.52, y: y), withAttributes: attributes)
         }
@@ -276,7 +385,7 @@ for receipt in receipts {
     ])?.outputImage?.cropped(to: CIImage(cgImage: cgImage).extent) {
         cgImage = CIContext().createCGImage(blurred, from: blurred.extent) ?? cgImage
     }
-    let data = NSBitmapImageRep(cgImage: cgImage).representation(using: .jpeg, properties: [.compressionFactor: 0.82])!
+    let data = NSBitmapImageRep(cgImage: cgImage).representation(using: .jpeg, properties: [.compressionFactor: receipt.quality])!
     try data.write(to: URL(fileURLWithPath: "\(outputDirectory)/\(receipt.file).jpg"))
     print("wrote \(receipt.file).jpg")
 }

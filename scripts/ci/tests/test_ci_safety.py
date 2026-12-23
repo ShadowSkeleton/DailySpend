@@ -133,6 +133,22 @@ class SimulatorRunnerTests(unittest.TestCase):
             with patch.dict(os.environ, {"GITHUB_ACTIONS": "false", "GITHUB_STEP_SUMMARY": ""}), patch("sys.argv", self.arguments(directory)), patch.object(runner, "output", side_effect=["Xcode 26.6\nBuild synthetic", json.dumps({"runtimes": [self.runtime]}), self.owned_uuid, json.dumps(summary)]), patch.object(runner.subprocess, "run", side_effect=execute), contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(runner.main(), 1)
 
+    def test_failures_are_named_with_a_short_reason(self):
+        with tempfile.TemporaryDirectory() as directory:
+            def execute(command, **kwargs):
+                if command[0] == "xcodebuild":
+                    Path(command[command.index("-resultBundlePath") + 1]).mkdir()
+                    return subprocess.CompletedProcess(command, 65)
+                return subprocess.CompletedProcess(command, 0)
+            summary = {"totalTestCount": 2, "passedTests": 1, "failedTests": 1, "skippedTests": 0,
+                       "testFailures": [{"testName": "testExample()", "failureText": "Too slow\n" + "x" * 500}]}
+            printed = io.StringIO()
+            with patch.dict(os.environ, {"GITHUB_ACTIONS": "false", "GITHUB_STEP_SUMMARY": ""}), patch("sys.argv", self.arguments(directory)), patch.object(runner, "output", side_effect=["Xcode 26.6\nBuild synthetic", json.dumps({"runtimes": [self.runtime]}), self.owned_uuid, json.dumps(summary)]), patch.object(runner.subprocess, "run", side_effect=execute), contextlib.redirect_stdout(printed):
+                self.assertEqual(runner.main(), 65)
+            line = next(line for line in printed.getvalue().splitlines() if line.startswith("Failed: "))
+            self.assertTrue(line.startswith("Failed: testExample(): Too slow xxx"))
+            self.assertLess(len(line), 340)
+
 
 if __name__ == "__main__":
     unittest.main()

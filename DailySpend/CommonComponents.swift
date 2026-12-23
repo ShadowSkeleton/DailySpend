@@ -83,3 +83,124 @@ struct CategoryButton: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.6), value: isSelected)
     }
 }
+
+// MARK: - Number Field
+
+/// A text field for a number.
+///
+/// It holds the text as typed and works the number out from it. A field bound
+/// to the number itself can redraw "4" as "4.00" while someone is still
+/// typing, on a slower or busy iPhone, and the next digits then land after the
+/// cents: 12.34 was saved as 1.00. Apple's number format also reads only the
+/// start of a text, so "1,2", left after deleting digits from 1,234, became 1.
+struct NumberField: View {
+    private let placeholder: String
+    @Binding private var value: Double?
+    private let minimumFractionDigits: Int
+    /// The number for an empty field. When there is one, text that isn't a
+    /// number changes nothing.
+    private let emptyValue: Double?
+    @State private var text = ""
+    /// The text the field last handed over, or showed when editing began.
+    @State private var lastTyped = ""
+    @FocusState private var isFocused: Bool
+
+    init(_ placeholder: String, value: Binding<Double?>, minimumFractionDigits: Int = 0) {
+        self.placeholder = placeholder
+        _value = value
+        self.minimumFractionDigits = minimumFractionDigits
+        emptyValue = nil
+    }
+
+    /// For a number that is always there. An empty field means 0, as its
+    /// placeholder says; text that isn't a number changes nothing.
+    init(_ placeholder: String, value: Binding<Double>) {
+        self.placeholder = placeholder
+        _value = Binding(get: { value.wrappedValue }, set: { value.wrappedValue = $0 ?? 0 })
+        minimumFractionDigits = 0
+        emptyValue = 0
+    }
+
+    /// The number changes in the same step as the text, so a button never uses
+    /// an older number than the one on screen.
+    private var typedText: Binding<String> {
+        Binding(get: { text }, set: { newText in
+            // When editing ends, the field hands over its text once more. That
+            // isn't typing, and mustn't undo a number that Quick Add or a
+            // receipt has just filled in.
+            guard newText != lastTyped else { return }
+            lastTyped = newText
+            guard newText != text else { return }
+            text = newText
+            let isEmpty = newText.allSatisfy(\.isWhitespace)
+            guard let number = isEmpty ? emptyValue : Self.number(from: newText) else {
+                if emptyValue == nil { value = nil }
+                return
+            }
+            value = number
+        })
+    }
+
+    var body: some View {
+        TextField(placeholder, text: typedText)
+            .focused($isFocused)
+            .onAppear { if !isFocused { text = shown(value) } }
+            // Filled in by a receipt, Quick Add, or a split, not by typing
+            // here. Edit stores 0 for text that isn't a number, so nil and 0
+            // are the same.
+            .onChange(of: value) {
+                guard (value ?? 0) != (Self.number(from: text) ?? 0) else { return }
+                text = shown(value)
+            }
+            .onChange(of: isFocused) { _, focused in
+                if focused {
+                    lastTyped = text
+                } else {
+                    // "12.345" becomes the 12.35 that is shown, so it can be saved.
+                    if let typed = value { value = Money(typed).amount }
+                    text = shown(value)
+                }
+            }
+    }
+
+    private func shown(_ number: Double?) -> String {
+        Self.text(for: number, minimumFractionDigits: minimumFractionDigits)
+    }
+
+    /// `NumberFormatter` follows Settings > Number Format, like the keypad and
+    /// `number(from:)`; `.formatted` doesn't, and "57.50" could be read back as
+    /// 5,750.
+    nonisolated static func text(for number: Double?, minimumFractionDigits: Int = 0, locale: Locale = .autoupdatingCurrent) -> String {
+        guard let number else { return "" }
+        let formatter = NumberFormatter()
+        formatter.locale = locale
+        formatter.numberStyle = .decimal
+        formatter.minimumFractionDigits = minimumFractionDigits
+        formatter.maximumFractionDigits = 2
+        return formatter.string(from: NSNumber(value: number)) ?? ""
+    }
+
+    /// Nil unless the whole text is a number, so "4.5.6" can't be saved as 4.5.
+    /// Digits deleted from "1,234.50" leave "1,23", which still means 123.
+    /// Pasted text may have one currency ("1500元") and spaces between
+    /// thousands ("1 234,56"), but "3 50" isn't 350. One separator too many at
+    /// the end ("3.54.") changes nothing.
+    nonisolated static func number(from text: String, locale: Locale = .autoupdatingCurrent) -> Double? {
+        func isCurrency(_ character: Character) -> Bool { character.isCurrencySymbol || character == "元" }
+        var digits = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if digits.first.map(isCurrency) == true { digits.removeFirst() } else if digits.last.map(isCurrency) == true { digits.removeLast() }
+        digits = digits.replacingOccurrences(of: #"(?<=\d)\s(?=\d{3}(?!\d))"#, with: "", options: .regularExpression)
+        if let decimal = locale.decimalSeparator, digits.hasSuffix(decimal), digits.components(separatedBy: decimal).count == 3 {
+            digits.removeLast(decimal.count)
+        }
+        if let grouping = locale.groupingSeparator, !grouping.isEmpty, grouping != locale.decimalSeparator {
+            digits = digits.replacingOccurrences(of: grouping, with: "")
+        }
+        // Some regions show and type other digits, such as ٤٥ for 45.
+        digits = String(digits.map { character in
+            guard let digit = character.wholeNumberValue, (0...9).contains(digit) else { return character }
+            return Character(String(digit))
+        })
+        return MoneyTextInput.parse(digits, locale: locale)
+    }
+}

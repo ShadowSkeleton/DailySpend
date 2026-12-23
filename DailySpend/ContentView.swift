@@ -238,7 +238,9 @@ struct ContentView: View {
     }
     
     private func updateNotifications() {
-        if isBudgetEnabled && notifyTime != 0 {
+        // As everywhere else, a budget of 0 is no budget: "over budget" would be
+        // all of the month's spending.
+        if isBudgetEnabled && budgetAmount > 0 && notifyTime != 0 {
             let remaining = budgetAmount - currentMonthTotal
             let notifyDate = Date(timeIntervalSince1970: notifyTime)
             NotificationManager.shared.scheduleDailyNotification(

@@ -18,6 +18,7 @@ DEBUG_ONLY_UI_TESTS = (
     "testScanLinkOpensTheScannerForReview",
     "testQuickSplitScansRealReceipts",
     "testCashReceiptsFillTheAmountDue",
+    "testByItemScansAddOnsAndQuantities",
     "testFillingInReplacesAnAmountStillBeingTyped",
     "testWhatsNewOffersABackupAfterAnUpdate",
     "testWhatsNewInChinese",
@@ -109,6 +110,10 @@ def main() -> int:
             }
             (destination / "summary.json").write_text(json.dumps(safe_summary, indent=2) + "\n")
             print(f"Test counts: {json.dumps(safe_summary)}", flush=True)
+            # Tests use synthetic data only, so a failure's message can be public.
+            for failure in (summary.get("testFailures") or [])[:20]:
+                message = " ".join(str(failure.get("failureText")).split())[:300]
+                print(f"Failed: {failure.get('testName')}: {message}", flush=True)
             # Successful command with zero/missing tests must never give green CI.
             if status == 0 and (not safe_summary["totalTestCount"] or safe_summary["failedTests"] != 0):
                 status = 1

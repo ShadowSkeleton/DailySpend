@@ -28,6 +28,10 @@ struct TipSelector: View {
 
     private var isUndecided: Bool { selection == TipPreset.undecided }
 
+    private var percentage: Binding<Double?> {
+        Binding(get: { customPercentage.map(Double.init) }, set: { customPercentage = $0.flatMap { Int(exactly: $0.rounded()) } })
+    }
+
     private var showsChoices: Bool {
         tippingIsCustomary || isUnfolded || selection != TipPreset.none
     }
@@ -135,7 +139,7 @@ struct TipSelector: View {
 
                     if selection == TipPreset.customPercentage {
                         HStack(spacing: 4) {
-                            TextField("20", value: $customPercentage, format: .number)
+                            NumberField("20", value: percentage)
                                 .keyboardType(.numberPad)
                                 .multilineTextAlignment(.trailing)
                                 .accessibilityLabel(L10n.isZh ? "小费比例" : "Tip percentage")
@@ -147,7 +151,7 @@ struct TipSelector: View {
                     } else {
                         HStack(spacing: 4) {
                             Text(L10n.currencySymbol).foregroundStyle(.secondary)
-                            TextField("5.00", value: $fixedAmount, format: .number)
+                            NumberField("5.00", value: $fixedAmount)
                                 .keyboardType(.decimalPad)
                                 .multilineTextAlignment(.trailing)
                                 .accessibilityLabel(L10n.isZh ? "固定小费金额" : "Fixed tip amount")
