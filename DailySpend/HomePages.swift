@@ -192,7 +192,7 @@ private struct HomeMonthPage: View {
                         .padding(.horizontal, 20)
                     HomeHeaderView(currentMonth: $month, showsMonthPicker: $showsMonthPicker, total: expenses.reduce(0) { $0 + $1.normalizedAmount },
                                    themeColor: themeColor, isBudgetEnabled: isBudgetEnabled, budgetAmount: budgetAmount,
-                                   categoryBudgets: categoryBudgets, monthlyExpenses: expenses, fillsPage: true) {
+                                   categoryBudgets: categoryBudgets, monthlyExpenses: expenses, fillsPage: true, canPickMonth: form == nil) {
                         HomeMonthChart(month: month, expenses: expenses, choice: $choice, form: form, themeColor: themeColor)
                     }
                 }
@@ -258,15 +258,16 @@ private struct HomeCategories: View {
     let expenses: [Expense]
     @Binding var selectedCategoryName: String?
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .leading), count: 4)
+    /// Room for "Entertainment", so larger text takes fewer columns.
+    @ScaledMetric(relativeTo: .caption2) private var nameWidth = 74.0
 
     var body: some View {
         // The form can be on a category without expenses this month.
         let stats = CategoryRing.stats(of: expenses)
         let shown = selectedCategoryName.flatMap { name in stats.contains { $0.name == name } ? name : nil }
-        CategoryRing(expenses: expenses, selectedCategoryName: $selectedCategoryName)
+        CategoryRing(expenses: expenses, selectedCategoryName: $selectedCategoryName, fillsPage: true)
             .frame(minHeight: 150, maxHeight: .infinity)
-        LazyVGrid(columns: columns, alignment: .leading, spacing: 2) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: max(80, nameWidth)), spacing: 6, alignment: .leading)], alignment: .leading, spacing: 2) {
             ForEach(stats, id: \.name) { item in
                 Button {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) {
@@ -308,6 +309,7 @@ private struct HomeExpensesPage: View {
     var body: some View {
         if isEmpty {
             HomeEmptyState(onAddExpense: onAdd, onOpenSplitBill: onOpenSplitBill)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxHeight: .infinity)
         } else {
             VStack(spacing: 8) {

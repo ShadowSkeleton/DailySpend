@@ -236,6 +236,9 @@ struct InteractivePieChart: View {
 struct CategoryRing: View {
     let expenses: [Expense]
     @Binding var selectedCategoryName: String?
+    /// On a page of its own: as large as the page allows, its text made to
+    /// fit inside, and a grey ring where nothing was spent yet.
+    var fillsPage = false
 
     var totalAmount: Double { expenses.reduce(0) { $0 + $1.normalizedAmount } }
 
@@ -264,7 +267,15 @@ struct CategoryRing: View {
 
     var body: some View {
         GeometryReader { space in
+            let side = min(space.size.width, space.size.height)
             ZStack {
+                if fillsPage, expenses.isEmpty {
+                    // As wide as the parts of a full one.
+                    Circle()
+                        .strokeBorder(Color.gray.opacity(0.12), lineWidth: side * 0.14)
+                        .frame(width: side * 0.9, height: side * 0.9)
+                        .accessibilityHidden(true)
+                }
                 Chart(categoryStats, id: \.name) { item in
                     let isSelected = selectedCategoryName == item.name
                     SectorMark(
@@ -321,10 +332,11 @@ struct CategoryRing: View {
                        let selectedItem = categoryStats.first(where: { $0.name == selectedName }) {
                         Text(L10n.categoryName(selectedItem.name))
                             .font(.caption).fontWeight(.bold).foregroundStyle(.secondary)
+                            .minimumScaleFactor(fillsPage ? 0.4 : 1).lineLimit(fillsPage ? 1 : nil)
                         Text(selectedItem.total.formatted(.currency(code: L10n.currencyCode)))
                             .roundedNumFont(size: 28, weight: .black)
                             .foregroundStyle(selectedItem.color)
-                            .minimumScaleFactor(0.5).lineLimit(1)
+                            .minimumScaleFactor(fillsPage ? 0.3 : 0.5).lineLimit(1)
                             .contentTransition(.numericText())
                         Text("\(String(format: "%.1f", selectedItem.total / totalAmount * 100))%")
                             .font(.caption).fontWeight(.bold).foregroundStyle(.secondary)
@@ -335,13 +347,13 @@ struct CategoryRing: View {
                         Text(totalAmount.formatted(.currency(code: L10n.currencyCode)))
                             .roundedNumFont(size: 28, weight: .black)
                             .foregroundStyle(.primary)
-                            .minimumScaleFactor(0.5).lineLimit(1)
+                            .minimumScaleFactor(fillsPage ? 0.3 : 0.5).lineLimit(1)
                             .contentTransition(.numericText())
                     }
                 }
                 // Inside the ring: 260 points have room for 140, and a smaller
                 // ring loses nearly all of what it is smaller by.
-                .frame(width: max(60, 140 - max(0, 260 - min(space.size.width, space.size.height)) * 0.85))
+                .frame(width: fillsPage ? max(60, 140 - max(0, 260 - side) * 0.85) : 140)
                 .allowsHitTesting(false)
             }
             .frame(width: space.size.width, height: space.size.height)

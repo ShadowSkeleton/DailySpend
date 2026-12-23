@@ -383,6 +383,9 @@ struct HomeHeaderView<Extra: View>: View {
     /// On two pages the card fills its page, and the months open beside their
     /// button.
     var fillsPage = false
+    /// Not while a form is open beside it: iOS would close the form to show the
+    /// months, and what was typed would be gone.
+    var canPickMonth = true
     /// More of the month, under the budget.
     @ViewBuilder var extra: Extra
     
@@ -413,6 +416,7 @@ struct HomeHeaderView<Extra: View>: View {
                 // 顶部栏
                 HStack {
                     Button(action: {
+                        guard canPickMonth else { return }
                         let generator = UIImpactFeedbackGenerator(style: .light)
                         generator.impactOccurred()
                         showsMonthPicker = true
@@ -424,11 +428,13 @@ struct HomeHeaderView<Extra: View>: View {
                                 .contentTransition(.numericText())
                             Image(systemName: "chevron.down.circle.fill")
                                 .font(.subheadline)
-                                .foregroundStyle(themeColor.opacity(0.6))
+                                .foregroundStyle(themeColor.opacity(canPickMonth ? 0.6 : 0.2))
                         }
                     }
                     .buttonStyle(.plain)
-                    .popover(isPresented: fillsPage ? $showsMonthPicker : .constant(false)) {
+                    .allowsHitTesting(canPickMonth)
+                    .accessibilityRespondsToUserInteraction(canPickMonth)
+                    .popover(isPresented: fillsPage ? $showsMonthPicker : .constant(false), arrowEdge: .top) {
                         MonthYearPicker(selection: $currentMonth, themeColor: themeColor, isPresented: $showsMonthPicker)
                             .frame(width: 340, height: 400)
                     }

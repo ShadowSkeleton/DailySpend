@@ -103,4 +103,23 @@ final class HomePagesTests: XCTestCase {
         XCTAssertEqual(form.category, "Grocery", "A form always has a category")
         XCTAssertLessThan(log.redraws, 20)
     }
+
+    /// Amounts that fit look as they always did. Longer ones get smaller, and
+    /// never as wide as the card.
+    func testALongAmountStaysOnTheCard() {
+        for (room, symbol) in [(CGFloat(310), "$"), (303, "¥"), (400, "€"), (354, "US$")] {
+            for digits in ["", "0", "4.80", "222.20", "1234"] {
+                XCTAssertEqual(ExpenseAmountField.size(of: digits, symbol: symbol, in: room), 64, "\(symbol)\(digits) in \(room)")
+            }
+            var last: CGFloat = 64
+            for digits in ["12345.67", "123456.78", "1234567.89", "123456789.99"] {
+                let size = ExpenseAmountField.size(of: digits, symbol: symbol, in: room)
+                XCTAssertLessThanOrEqual(size, last)
+                XCTAssertGreaterThanOrEqual(size, 24, "\(symbol)\(digits) can still be read")
+                last = size
+            }
+            XCTAssertLessThan(last, 64)
+        }
+        XCTAssertEqual(ExpenseAmountField.size(of: "123456789.99", symbol: "$", in: nil), 64, "Before the card's width is known")
+    }
 }
