@@ -8,7 +8,12 @@ struct SplitBillEvenlyView: View {
     var onUpdateReceiptData: ((ReceiptData) -> Void)?
     var onRequestShare: (() -> Void)?
     var isPreparingShare = false
-    
+    /// What the tab keeps free at the top of the first of two pages.
+    var headerHeight: CGFloat = 0
+
+    @Environment(\.devicePosture) private var posture
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     // FIXED: Use String for TextField to avoid number formatting commit issues
     @State private var totalAmountText: String = ""
     @State private var peopleCount: Int = 2
@@ -144,20 +149,66 @@ struct SplitBillEvenlyView: View {
     }
     
     var body: some View {
-        ScrollView {
-            VStack(spacing: 24) {
-                if let draft = scannedDraft {
-                    ReceiptDraftBanner(draft: draft, context: .split, themeColor: themeColor) {
-                        withAnimation { scannedDraft = nil }
+        Group {
+            switch posture {
+            case .compact:
+                ScrollView {
+                    VStack(spacing: 24) {
+                        if let draft = scannedDraft {
+                            ReceiptDraftBanner(draft: draft, context: .split, themeColor: themeColor) {
+                                withAnimation { scannedDraft = nil }
+                            }
+                            .padding(.horizontal)
+                        }
+                        totalInputSection
+                        controlsSection
+                        resultSection
                     }
-                    .padding(.horizontal)
                 }
-                totalInputSection
-                controlsSection
-                resultSection
+            case .openFlat:
+                FoldAwarePanes {
+                    billPage
+                } secondary: {
+                    resultPage.padding(.top, InsightsPages.top)
+                }
+            case .tabletop:
+                // The result faces everyone; the bill is under the hand.
+                FoldAwarePanes {
+                    resultCard
+                        .padding(.horizontal, 16)
+                        .padding(.top, headerHeight)
+                        .padding(.bottom, isAmountFocused ? 12 : 20)
+                } secondary: {
+                    proppedBill
+                }
             }
         }
         .scrollDismissesKeyboard(.interactively)
+        .sheet(isPresented: $showRecordSheet) {
+            AddExpenseView(
+                themeColor: themeColor,
+                prefilledAmount: recordAmount,
+                prefilledNote: recordNote,
+                prefilledCategory: scannedDraft?.category ?? "Food",
+                prefilledDate: scannedDraft?.date,
+                onSave: {
+                    // 1. 立刻关闭 Sheet
+                    showRecordSheet = false
+
+                    // 2. 几乎立刻跳转回主页 (0.1秒只是为了等待Sheet关闭动画开始)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        onFinish?()
+                    }
+
+                    // 3. 在跳转完成后（0.6秒后），在后台默默清空表单
+                    // 这样用户就完全看不到数字归零的过程了
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                        resetTrigger = true
+                    }
+                }
+            )
+            .modifier(SecondPagePresentation(leavesFirstPageUsable: false))
+        }
         .receiptScanning(scanner, themeColor: themeColor)
         .onChange(of: resetTrigger) { _, shouldReset in
             if shouldReset {
@@ -185,8 +236,72 @@ struct SplitBillEvenlyView: View {
     
     // MARK: - Subviews (Broken out to fix compiler timeout)
     
-    private var totalInputSection: some View {
+    /// The bill, its tip, and who shares it, on the first of two pages.
+    private var billPage: some View {
+        GeometryReader { page in
+            ScrollView {
+                VStack(spacing: 12) {
+                    totalInputSection
+                    controlsSection
+                }
+                .padding(.bottom, InsightsPages.bottom)
+                // The total takes what the page has left. Larger text scrolls.
+                .frame(minHeight: page.size.height, alignment: .top)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .padding(.top, headerHeight)
+        .ignoresSafeArea(.container, edges: .bottom)
+    }
+
+    /// The same on the lower half of a propped phone, with the buttons.
+    private var proppedBill: some View {
+        GeometryReader { half in
+            let isTyping = half.size.height < DevicePosture.typingPage
+            VStack(spacing: 12) {
+                GeometryReader { page in
+                    ScrollView {
+                        HStack(alignment: .top, spacing: -20) {
+                            totalInputSection.frame(maxHeight: .infinity)
+                            controlsSection.frame(maxHeight: .infinity, alignment: .top)
+                        }
+                        .frame(minHeight: page.size.height, alignment: .top)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                }
+                if !isTyping { actionButtons.padding(.horizontal, 16) }
+            }
+            .padding(.top, isTyping ? 0 : 20)
+            .padding(.bottom, 8)
+        }
+    }
+
+    private var resultPage: some View {
         VStack(spacing: 16) {
+            resultCard
+            actionButtons
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, InsightsPages.bottom)
+        .ignoresSafeArea(.container, edges: .bottom)
+    }
+
+    /// What everyone pays, as large as a page of its own allows.
+    private var resultCard: some View {
+        VStack(spacing: 12) {
+            resultAmount
+            validationLabel
+        }
+        .padding(posture == .tabletop ? 12 : 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(themeColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 24))
+    }
+
+    /// On two pages, what a scan found is written under the total.
+    private var hasNote: Bool { posture != .compact && scannedDraft != nil }
+
+    private var totalInputSection: some View {
+        VStack(spacing: posture == .tabletop || hasNote ? 10 : 16) {
             Text(L10n.isZh ? "账单总额" : "TOTAL BILL")
                 .font(.caption).fontWeight(.bold).foregroundStyle(.secondary).tracking(2)
             
@@ -212,9 +327,16 @@ struct SplitBillEvenlyView: View {
             .frame(maxWidth: .infinity, alignment: .center)
 
             ReceiptScanButton(controller: scanner, themeColor: themeColor)
+
+            // On two pages the scan's result belongs to the total it filled in.
+            if hasNote, let draft = scannedDraft {
+                ScannedTotalNote(draft: draft, themeColor: themeColor) {
+                    withAnimation { scannedDraft = nil }
+                }
+            }
         }
-        .padding(.vertical, 24)
-        .frame(maxWidth: .infinity)
+        .padding(.vertical, posture == .tabletop || hasNote ? 14 : 24)
+        .frame(maxWidth: .infinity, maxHeight: posture == .compact ? nil : .infinity)
         .background(
             RoundedRectangle(cornerRadius: 24)
                 .fill(Color(uiColor: .systemBackground))
@@ -224,7 +346,7 @@ struct SplitBillEvenlyView: View {
     }
     
     private var controlsSection: some View {
-        VStack(spacing: 24) {
+        VStack(spacing: posture == .compact ? 24 : posture == .openFlat ? 14 : 10) {
             // People Count
             HStack {
                 Label(L10n.isZh ? "参与人数" : "People", systemImage: "person.2.fill")
@@ -269,9 +391,12 @@ struct SplitBillEvenlyView: View {
                         fixedAmount: $customFixedTip,
                         tipAmount: tipAmount,
                         themeColor: themeColor,
-                        calculator: tipCalculator)
+                        calculator: tipCalculator,
+                        // One row leaves room for what the scan found.
+                        columns: hasNote && posture == .openFlat && typeSize <= .large ? tipCalculator.percentages.count + 2 : 3,
+                        isLow: posture == .tabletop)
         }
-        .padding(24)
+        .padding(posture == .compact ? 24 : posture == .openFlat ? 18 : 14)
         .background(Color(uiColor: .secondarySystemGroupedBackground))
         .cornerRadius(24)
         .padding(.horizontal)
@@ -279,98 +404,109 @@ struct SplitBillEvenlyView: View {
     
     private var resultSection: some View {
         VStack(spacing: 20) {
-            VStack(spacing: 8) {
-                Text(hasUnevenRemainder ? (L10n.isZh ? "我的份额" : "YOUR SHARE") : (L10n.isZh ? "每人支付" : "PER PERSON"))
-                    .font(.caption).fontWeight(.bold).foregroundStyle(.secondary)
-                
-                Text(perPerson.formatted(.currency(code: L10n.currencyCode)))
-                    .font(.system(size: 48, weight: .black, design: .rounded))
-                    .contentTransition(.numericText())
-
-                Text(allocationSummary)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-
-                if tipSelection == TipPreset.undecided {
-                    Text(L10n.isZh ? "未含小费" : "Before tip")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(themeColor)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(themeColor.opacity(0.12), in: Capsule())
-                }
-            }
-
-            if let validationMessage {
-                Label(validationMessage, systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            
-            // Action Buttons
-            HStack(spacing: 16) {
-                // Share Button
-                Button(action: { onRequestShare?() }) {
-                    Image(systemName: "square.and.arrow.up")
-                        .frame(width: 60, height: 56)
-                }
-                .buttonStyle(.bordered)
-                .tint(themeColor)
-                .disabled(!canSettle || isPreparingShare)
-                .opacity(canSettle && !isPreparingShare ? 1 : 0.45)
-                .accessibilityLabel(L10n.isZh ? "分享分账收据" : "Share split receipt")
-                .accessibilityHint(isPreparingShare
-                    ? (L10n.isZh ? "正在准备收据" : "Preparing receipt")
-                    : (L10n.isZh ? "分享完整分账收据" : "Shares the completed split receipt."))
-                
-                // Record Button - opens the dedicated sheet
-                Button(action: {
-                    showRecordSheet = true
-                }) {
-                    HStack {
-                        Image(systemName: "square.and.pencil")
-                        Text(L10n.isZh ? "记录我的份额" : "Record My Share")
-                    }
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 56)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(themeColor)
-                .disabled(!canSettle)
-                .opacity(canSettle ? 1 : 0.45)
-                .sheet(isPresented: $showRecordSheet) {
-                    AddExpenseView(
-                        themeColor: themeColor,
-                        prefilledAmount: recordAmount,
-                        prefilledNote: recordNote,
-                        prefilledCategory: scannedDraft?.category ?? "Food",
-                        prefilledDate: scannedDraft?.date,
-                        onSave: {
-                            // 1. 立刻关闭 Sheet
-                            showRecordSheet = false
-                            
-                            // 2. 几乎立刻跳转回主页 (0.1秒只是为了等待Sheet关闭动画开始)
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                                onFinish?()
-                            }
-                            
-                            // 3. 在跳转完成后（0.6秒后），在后台默默清空表单
-                            // 这样用户就完全看不到数字归零的过程了
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                                resetTrigger = true
-                            }
-                        }
-                    )
-                }
-            }
+            resultAmount
+            validationLabel
+            actionButtons
         }
         .padding(24)
         .padding(.bottom, 50)
     }
-    
+
+    /// Everyone reads it when the phone stands in the middle of the table.
+    private var resultSize: CGFloat {
+        switch posture {
+        case .compact: 48
+        case .openFlat: 60
+        case .tabletop: 96
+        }
+    }
+
+    private var resultAmount: some View {
+        VStack(spacing: 8) {
+            Text(hasUnevenRemainder ? (L10n.isZh ? "我的份额" : "YOUR SHARE") : (L10n.isZh ? "每人支付" : "PER PERSON"))
+                .font(.caption).fontWeight(.bold).foregroundStyle(.secondary)
+            
+            Text(perPerson.formatted(.currency(code: L10n.currencyCode)))
+                .font(.system(size: resultSize, weight: .black, design: .rounded))
+                .contentTransition(.numericText())
+                .lineLimit(1)
+                .minimumScaleFactor(0.4)
+
+            Text(allocationSummary)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+
+            if posture != .compact, canSettle {
+                Text(L10n.isZh ? "总计 \(grandTotal.formatted(.currency(code: L10n.currencyCode))) · \(peopleCount) 人"
+                               : "Total \(grandTotal.formatted(.currency(code: L10n.currencyCode))) · \(peopleCount) \(peopleCount == 1 ? "person" : "people")")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            if tipSelection == TipPreset.undecided {
+                Text(L10n.isZh ? "未含小费" : "Before tip")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(themeColor)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(themeColor.opacity(0.12), in: Capsule())
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var validationLabel: some View {
+        if let validationMessage {
+            Label(validationMessage, systemImage: "exclamationmark.triangle.fill")
+                .font(.footnote)
+                .foregroundStyle(.orange)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var actionButtons: some View {
+        HStack(spacing: 16) {
+            // Share Button
+            Button(action: { onRequestShare?() }) {
+                if posture == .tabletop {
+                    Label(L10n.isZh ? "导出收据" : "Share Receipt", systemImage: "square.and.arrow.up")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 56)
+                } else {
+                    Image(systemName: "square.and.arrow.up")
+                        .frame(width: 60, height: 56)
+                }
+            }
+            .buttonStyle(.bordered)
+            .tint(themeColor)
+            .disabled(!canSettle || isPreparingShare)
+            .opacity(canSettle && !isPreparingShare ? 1 : 0.45)
+            .accessibilityLabel(L10n.isZh ? "分享分账收据" : "Share split receipt")
+            .accessibilityHint(isPreparingShare
+                ? (L10n.isZh ? "正在准备收据" : "Preparing receipt")
+                : (L10n.isZh ? "分享完整分账收据" : "Shares the completed split receipt."))
+            
+            // Record Button - opens the dedicated sheet
+            Button(action: {
+                showRecordSheet = true
+            }) {
+                HStack {
+                    Image(systemName: "square.and.pencil")
+                    Text(L10n.isZh ? "记录我的份额" : "Record My Share")
+                }
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+                .frame(height: 56)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(themeColor)
+            .disabled(!canSettle)
+            .opacity(canSettle ? 1 : 0.45)
+        }
+    }
+
     private func applyScannedDraft(_ draft: ReceiptDraft) {
         guard let bill = draft.billBeforeTip else {
             scanner.errorMessage = ReceiptReadingError.nothingFound.errorDescription

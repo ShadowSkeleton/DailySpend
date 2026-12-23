@@ -16,6 +16,9 @@ struct TipSelector: View {
     let themeColor: Color
     /// How percentages are figured, when the bill's tax or tip guide is known.
     var calculator: TipCalculator? = nil
+    var columns = 3
+    /// For half a phone that stands on a table.
+    var isLow = false
     var tippingIsCustomary = TipPreset.isCustomary
 
     @State private var isUnfolded = false
@@ -91,7 +94,7 @@ struct TipSelector: View {
 
     @ViewBuilder
     private var choices: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: isLow ? 8 : 12) {
             if isUndecided {
                 Label(L10n.isZh ? "收据上还没有小费。选择一项，算进每个人的金额。"
                                 : "This bill leaves the tip to you. Choose one to include it in everyone’s share.",
@@ -105,21 +108,21 @@ struct TipSelector: View {
             }
 
             LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3),
-                spacing: 10
+                columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns),
+                spacing: isLow ? 8 : 10
             ) {
-                TipOptionButton(text: L10n.isZh ? "不加" : "None", isSelected: selection == TipPreset.none, color: themeColor) {
+                TipOptionButton(text: L10n.isZh ? "不加" : "None", isSelected: selection == TipPreset.none, color: themeColor, isNarrow: columns > 3, isLow: isLow) {
                     selection = TipPreset.none
                 }
                 .accessibilityIdentifier("tip-none")
                 ForEach(percentages, id: \.self) { percentage in
                     TipOptionButton(text: "\(percentage)%",
                                     detail: usesReceiptGuide ? calculator?.printedTip(percent: percentage).map(currency) : nil,
-                                    isSelected: selection == percentage, color: themeColor) {
+                                    isSelected: selection == percentage, color: themeColor, isNarrow: columns > 3, isLow: isLow) {
                         selection = percentage
                     }
                 }
-                TipOptionButton(text: L10n.isZh ? "自定义" : "Custom", isSelected: isCustom, color: themeColor) {
+                TipOptionButton(text: L10n.isZh ? "自定义" : "Custom", isSelected: isCustom, color: themeColor, isNarrow: columns > 3, isLow: isLow) {
                     if !isCustom { selection = TipPreset.customPercentage }
                 }
                 .accessibilityIdentifier("tip-custom")
@@ -195,6 +198,9 @@ struct TipOptionButton: View {
     var detail: String? = nil
     let isSelected: Bool
     let color: Color
+    /// All choices in one row.
+    var isNarrow = false
+    var isLow = false
     let action: () -> Void
 
     var body: some View {
@@ -203,7 +209,7 @@ struct TipOptionButton: View {
                 HStack(spacing: 6) {
                     Text(text)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .minimumScaleFactor(isNarrow ? 0.6 : 0.8)
 
                     if isSelected {
                         Image(systemName: "checkmark")
@@ -221,7 +227,8 @@ struct TipOptionButton: View {
                 }
             }
             .font(.subheadline.weight(.semibold))
-            .frame(maxWidth: .infinity, minHeight: 48)
+            .padding(.horizontal, isNarrow ? 4 : 0)
+            .frame(maxWidth: .infinity, minHeight: isLow ? 44 : 48)
             .foregroundStyle(isSelected ? Color.white : Color.primary)
             .background(isSelected ? color : Color(uiColor: .tertiarySystemFill))
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))

@@ -21,10 +21,14 @@ struct KeyboardDismissButton: View {
 struct KeyboardVisibilityReader: ViewModifier {
     @Binding var isVisible: Bool
 
+    /// When the phone turns after a keyboard was used, iOS says that one "did
+    /// show" that is 0 points high. There is nothing to hide then.
+    nonisolated static func isUp(in frame: CGRect?) -> Bool { frame.map { $0.height > 0 } ?? true }
+
     func body(content: Content) -> some View {
         content
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
-                isVisible = true
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { note in
+                isVisible = Self.isUp(in: note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect)
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
                 isVisible = false

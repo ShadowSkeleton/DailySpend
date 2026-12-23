@@ -26,6 +26,7 @@ struct SplitBillView: View {
     var themeColor: Color
     var goHome: (() -> Void)?
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.devicePosture) private var devicePosture
     
     @State private var splitMode: SplitMode = .evenly
     
@@ -40,55 +41,133 @@ struct SplitBillView: View {
     // Communication with Children
     @State private var currentReceiptData: ReceiptData?
     @State private var triggerReset: Bool = false
-    
+
+    // Two pages
+    @State private var headerHeight: CGFloat = 0
+    /// Someone standing the phone on a table asked for the usual layout, for
+    /// this bill.
+    @State private var usesStandardView = false
+
+    private var posture: DevicePosture {
+        devicePosture == .tabletop && usesStandardView ? .compact : devicePosture
+    }
+
+    private var modePicker: some View {
+        Picker(L10n.isZh ? "分账方式" : "Split method", selection: $splitMode) {
+            ForEach(SplitMode.allCases, id: \.self) { mode in
+                Text(mode.title).tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("split-mode-picker")
+    }
+
+    private var explanation: some View {
+        Text(splitMode.explanation)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .accessibilityIdentifier("split-mode-explanation")
+    }
+
+    /// Above the first page. The bar has the picker when the phone stands on a
+    /// table, where every line counts.
+    private var pageHeader: some View {
+        VStack(alignment: posture == .tabletop ? .center : .leading, spacing: 8) {
+            if posture == .openFlat {
+                HStack(spacing: 16) {
+                    Text(title).font(.headline).accessibilityAddTraits(.isHeader).padding(.leading, 4)
+                    Spacer(minLength: 0)
+                    modePicker.frame(maxWidth: 240)
+                }
+            }
+            explanation.padding(.horizontal, 4)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, posture == .openFlat ? InsightsPages.top : 4)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity, alignment: posture == .tabletop ? .center : .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
+    }
+
+    private var title: String { L10n.isZh ? "分账助手" : "Split Bill" }
+
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Picker(L10n.isZh ? "分账方式" : "Split method", selection: $splitMode) {
-                        ForEach(SplitMode.allCases, id: \.self) { mode in
-                            Text(mode.title).tag(mode)
+            ZStack(alignment: .top) {
+                // Also behind the keyboard of a phone that stands on a table.
+                Color(uiColor: .systemGroupedBackground).ignoresSafeArea()
+                VStack(spacing: 0) {
+                    if posture == .compact {
+                        VStack(alignment: .leading, spacing: 6) {
+                            modePicker
+                            explanation
+                        }
+                        .padding(.horizontal)
+                        .padding(.top, 10)
+                        .padding(.bottom, 12)
+                    }
+
+                    Group {
+                        if splitMode == .evenly {
+                            SplitBillEvenlyView(
+                                themeColor: themeColor,
+                                resetTrigger: $triggerReset,
+                                onFinish: goHome,
+                                onUpdateReceiptData: { data in currentReceiptData = data },
+                                onRequestShare: generateAndShareImage,
+                                isPreparingShare: isGeneratingImage,
+                                headerHeight: headerHeight
+                            )
+                        } else {
+                            SplitBillBasketView(
+                                themeColor: themeColor,
+                                resetTrigger: $triggerReset,
+                                onUpdateReceiptData: { data in currentReceiptData = data },
+                                onRequestShare: generateAndShareImage,
+                                isPreparingShare: isGeneratingImage,
+                                headerHeight: headerHeight
+                            )
                         }
                     }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("split-mode-picker")
-
-                    Text(splitMode.explanation)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("split-mode-explanation")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .padding(.horizontal)
-                .padding(.top, 10)
-                .padding(.bottom, 12)
-
-                Group {
-                    if splitMode == .evenly {
-                        SplitBillEvenlyView(
-                            themeColor: themeColor,
-                            resetTrigger: $triggerReset,
-                            onFinish: goHome,
-                            onUpdateReceiptData: { data in currentReceiptData = data },
-                            onRequestShare: generateAndShareImage,
-                            isPreparingShare: isGeneratingImage
-                        )
-                    } else {
-                        SplitBillBasketView(
-                            themeColor: themeColor,
-                            resetTrigger: $triggerReset,
-                            onUpdateReceiptData: { data in currentReceiptData = data },
-                            onRequestShare: generateAndShareImage,
-                            isPreparingShare: isGeneratingImage
-                        )
+                if posture != .compact {
+                    // It stays the same view while the pages under it change with
+                    // the way of splitting.
+                    FoldAwarePanes {
+                        pageHeader.frame(maxHeight: .infinity, alignment: .top)
+                    } secondary: {
+                        EmptyView()
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .navigationTitle(L10n.isZh ? "分账助手" : "Split Bill")
+            // The bar above two pages is empty: its buttons are at the side.
+            .ignoresSafeArea(.container, edges: posture == .openFlat ? .top : [])
+            .environment(\.devicePosture, posture)
+            // Two pages have the title on their own first line.
+            .navigationTitle(posture == .openFlat ? "" : title)
             .navigationBarTitleDisplayMode(.inline)
             .background(Color(uiColor: .systemGroupedBackground))
             .animation(.snappy, value: splitMode)
             .toolbar {
+                if posture == .tabletop {
+                    ToolbarItem(placement: .principal) {
+                        HStack(spacing: 14) {
+                            Text(title).font(.headline)
+                            modePicker.frame(width: 230)
+                        }
+                    }
+                }
+                if devicePosture == .tabletop {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { withAnimation(.snappy) { usesStandardView.toggle() } } label: {
+                            Image(systemName: usesStandardView ? "rectangle.split.1x2" : "iphone")
+                        }
+                        .tint(.primary)
+                        .accessibilityLabel(usesStandardView ? (L10n.isZh ? "桌面视图" : "Table view") : (L10n.isZh ? "标准视图" : "Standard view"))
+                        .accessibilityIdentifier("split-standard-view")
+                    }
+                }
                 // Starting over is a reset, not a deletion of saved data, so
                 // it uses the standard reset symbol rather than a red trash can.
                 // While typing, the same spot puts the keyboard away instead,
@@ -121,6 +200,7 @@ struct SplitBillView: View {
                 Button(L10n.isZh ? "保留数据" : "Keep Data", role: .cancel) { }
                 Button(L10n.isZh ? "清空表单" : "Clear Form", role: .destructive) {
                     triggerReset = true
+                    usesStandardView = false
                 }
             } message: {
                 Text(L10n.isZh ? "当前分账会保留，除非你确认清空表单。" : "Your current split stays intact unless you choose Clear Form.")
