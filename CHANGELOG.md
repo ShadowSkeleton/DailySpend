@@ -28,10 +28,10 @@ Scanning reads dishes better. Needs Apple Intelligence, except where noted.
 
 These apply to every iPhone.
 
-- **New Expense no longer freezes as it opens.** Rarely, and most likely right
-  after starting the app, the keyboard didn't come up and the app had to be
-  closed. The button that hides the keyboard appeared in the same instant, which
-  iOS 27 can't always handle. It now appears once the keyboard is up.
+- **A rare freeze when New Expense opens.** The keyboard didn't come up and the
+  app had to be closed. The button that hides the keyboard appeared in the same
+  instant, and on iOS 27 the two could wait for each other. The button now
+  appears once the keyboard is up.
 - **Budgets, item prices, tax, and tips keep what you type**, as New Expense has
   since 2.0.1. Deleting digits from 1,234.5 until "1,2" was left could save 1.
 - With the budget set to 0, the daily reminder no longer says all of the month's

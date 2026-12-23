@@ -1,0 +1,48 @@
+1.0 2.0.2 again budgets: 0 changed lines
+1.0 2.0.2 again expenses: 0 changed lines
+1.0 2.0.2 again schema: 0 changed lines
+1.0 2.0.2 again settings: 0 changed lines
+1.0 back to the older app budgets: 0 changed lines
+1.0 back to the older app expenses: 0 changed lines
+1.0 back to the older app schema: 0 changed lines
+1.0 back to the older app settings: 0 changed lines
+1.0 first launch budgets: 0 changed lines
+1.0 first launch expenses: 0 changed lines
+1.0 first launch schema: 0 changed lines
+1.0 first launch settings: 0 changed lines
+1.0 second launch budgets: 0 changed lines
+1.0 second launch expenses: 0 changed lines
+1.0 second launch schema: 0 changed lines
+1.0 second launch settings: 0 changed lines
+2.0 2.0.2 again budgets: 0 changed lines
+2.0 2.0.2 again expenses: 0 changed lines
+2.0 2.0.2 again schema: 0 changed lines
+2.0 2.0.2 again settings: 0 changed lines
+2.0 back to the older app budgets: 0 changed lines
+2.0 back to the older app expenses: 0 changed lines
+2.0 back to the older app schema: 0 changed lines
+2.0 back to the older app settings: 0 changed lines
+2.0 first launch budgets: 0 changed lines
+2.0 first launch expenses: 0 changed lines
+2.0 first launch schema: 0 changed lines
+2.0 first launch settings: 0 changed lines
+2.0 second launch budgets: 0 changed lines
+2.0 second launch expenses: 0 changed lines
+2.0 second launch schema: 0 changed lines
+2.0 second launch settings: 0 changed lines
+2.0.1 2.0.2 again budgets: 0 changed lines
+2.0.1 2.0.2 again expenses: 0 changed lines
+2.0.1 2.0.2 again schema: 0 changed lines
+2.0.1 2.0.2 again settings: 0 changed lines
+2.0.1 back to the older app budgets: 0 changed lines
+2.0.1 back to the older app expenses: 0 changed lines
+2.0.1 back to the older app schema: 0 changed lines
+2.0.1 back to the older app settings: 0 changed lines
+2.0.1 first launch budgets: 0 changed lines
+2.0.1 first launch expenses: 0 changed lines
+2.0.1 first launch schema: 0 changed lines
+2.0.1 first launch settings: 0 changed lines
+2.0.1 second launch budgets: 0 changed lines
+2.0.1 second launch expenses: 0 changed lines
+2.0.1 second launch schema: 0 changed lines
+2.0.1 second launch settings: 0 changed lines
