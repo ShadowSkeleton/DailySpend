@@ -29,6 +29,7 @@ struct AddExpenseView: View {
     @State private var showsDraftBanner = false
     @State private var hasAppeared = false
     @FocusState private var isInputActive: Bool
+    @State private var showsKeyboardButton = false
     @State private var quickText = ""
     /// Typing an amount scrolls the categories into view once per sheet.
     @State private var hasRevealedCategories = false
@@ -101,7 +102,7 @@ struct AddExpenseView: View {
                 // iOS releases that row can visually collide with the sticky
                 // Save button, leaving two unrelated controls in one target.
                 ToolbarItem(placement: .topBarTrailing) {
-                    if isInputActive {
+                    if showsKeyboardButton {
                         KeyboardDismissButton { isInputActive = false }
                     }
                 }
@@ -122,6 +123,7 @@ struct AddExpenseView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { isInputActive = true }
                 }
             }
+            .modifier(SettledKeyboardButton(isFocused: isInputActive, isShown: $showsKeyboardButton))
             .receiptScanning(scanner, themeColor: themeColor)
             .alert(L10n.isZh ? "无法保存支出" : "Couldn’t Save Expense", isPresented: $showSaveError) {
                 Button(L10n.ok, role: .cancel) { }
@@ -397,6 +399,7 @@ struct EditExpenseView: View {
     @State private var note: String
     @State private var date: Date
     @FocusState private var isInputActive: Bool
+    @State private var showsKeyboardButton = false
     @State private var frequency: RecurrenceFrequency
     @State private var showSaveError = false
     @State private var saveErrorMessage = ""
@@ -455,11 +458,12 @@ struct EditExpenseView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(L10n.cancel) { dismiss() }.tint(.primary) }
                 ToolbarItem(placement: .topBarTrailing) {
-                    if isInputActive {
+                    if showsKeyboardButton {
                         KeyboardDismissButton { isInputActive = false }
                     }
                 }
             }
+            .modifier(SettledKeyboardButton(isFocused: isInputActive, isShown: $showsKeyboardButton))
             .background(Color(.systemGroupedBackground))
             .alert(L10n.deleteExpenseTitle, isPresented: $showDeleteConfirmation) {
                 Button(L10n.cancel, role: .cancel) { }

@@ -16,17 +16,52 @@ struct KeyboardDismissButton: View {
 }
 
 /// Tracks whether the keyboard is on screen, for screens that put the
-/// hide-keyboard button in the navigation bar.
+/// hide-keyboard button in the navigation bar. It changes once the keyboard
+/// has stopped moving; `SettledKeyboardButton` says why.
 struct KeyboardVisibilityReader: ViewModifier {
     @Binding var isVisible: Bool
 
     func body(content: Content) -> some View {
         content
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
                 isVisible = true
             }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
                 isVisible = false
+            }
+    }
+}
+
+/// Says when to show the hide-keyboard button for a focused field: a moment
+/// after the focus changes, when the keyboard has stopped moving.
+///
+/// A button that comes or goes changes the glass behind the navigation bar's
+/// buttons. On iOS 27, when SwiftUI draws that while the keyboard is being set
+/// up, the two can wait for each other, and the app never answers again.
+struct SettledKeyboardButton: ViewModifier {
+    let isFocused: Bool
+    @Binding var isShown: Bool
+    @State private var isMoving = false
+
+    private struct Change: Equatable {
+        var isFocused: Bool
+        var isMoving: Bool
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { _ in
+                isMoving = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidChangeFrameNotification)) { _ in
+                isMoving = false
+            }
+            .task(id: Change(isFocused: isFocused, isMoving: isMoving)) {
+                // The keyboard starts a little after the focus changes. The
+                // longer wait is for one that never says it has stopped.
+                try? await Task.sleep(for: .milliseconds(isMoving ? 1500 : 250))
+                guard !Task.isCancelled else { return }
+                isShown = isFocused
             }
     }
 }
