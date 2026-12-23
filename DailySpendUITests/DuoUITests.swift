@@ -343,6 +343,214 @@ final class DuoUITests: XCTestCase {
         picture("41 Six weeks")
     }
 
+    // MARK: - Scanning
+
+    private func receipt(_ name: String) -> String {
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("docs/test-receipts/\(name).jpg").path
+    }
+
+    /// The fixed sample, with the photo it was made up from.
+    private var sample: [String] { ["-ui-test-receipt", "-ui-test-receipt-files", receipt("01-restaurant-suggested-tip")] }
+
+    @MainActor
+    private func tap(atX x: CGFloat, y: CGFloat) {
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+    }
+
+    @MainActor
+    private var result: XCUIElement { app.descendants(matching: .any)["receipt-draft-banner"].firstMatch }
+
+    @MainActor
+    private func waitForResult(_ words: String, _ message: String = "") {
+        let wait = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND label CONTAINS %@", words), object: result)
+        XCTAssertEqual(XCTWaiter.wait(for: [wait], timeout: patience), .completed, "\(words) \(message)")
+    }
+
+    /// The photo is on one page and the form on the other. The page checks the
+    /// amount as it is typed, and is the month again when the form is done.
+    @MainActor
+    func testTheReceiptBesideTheForm() throws {
+        try open(tab: "Home", sample)
+        let middle = app.windows.firstMatch.frame.midX
+        app.buttons["home-scan-receipt"].firstMatch.tap()
+        waitForResult("Amounts check out")
+        waitForAmount("42.51")
+        let photo = app.images["receipt-photo"].firstMatch
+        XCTAssertTrue(photo.exists)
+        XCTAssertLessThan(photo.frame.maxX, middle)
+        XCTAssertLessThan(result.frame.maxX, middle)
+        XCTAssertGreaterThan(app.textFields["expense-amount"].firstMatch.frame.minX, middle)
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "receipt-draft-banner").count, 1, "On one page only")
+        XCTAssertGreaterThan(app.textFields["quick-entry-field"].firstMatch.frame.minY, app.textFields["expense-amount"].firstMatch.frame.maxY, "The amount comes first")
+        assertNothingOnTheFold("A receipt")
+        picture("80 A receipt beside the form")
+
+        let amount = app.textFields["expense-amount"].firstMatch
+        amount.tap()
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: patience))
+        amount.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 2) + "15")
+        waitForResult("Check 1 thing before saving")
+        waitForResult("The receipt comes to $42.51, but the form has $42.15.")
+        picture("81 Another amount, typing")
+        app.buttons["keyboard-dismiss"].firstMatch.tap()
+        picture("82 Another amount")
+        amount.tap()
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: patience))
+        amount.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 2) + "51")
+        waitForResult("Amounts check out", "The receipt's own amount again")
+        app.buttons["keyboard-dismiss"].firstMatch.tap()
+
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts["-$42.51"].waitForExistence(timeout: patience))
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "-$42.51")).count, 1)
+        XCTAssertFalse(photo.exists)
+        XCTAssertTrue(app.segmentedControls["home-chart-picker"].waitForExistence(timeout: patience), "The month is back")
+
+        // A form without a scan has the month beside it, not the last receipt.
+        app.buttons["Add expense"].firstMatch.tap()
+        XCTAssertTrue(amount.waitForExistence(timeout: patience))
+        XCTAssertFalse(photo.exists)
+        XCTAssertLessThan(app.textFields["quick-entry-field"].firstMatch.frame.minY, amount.frame.minY, "Quick Add comes first, as always")
+    }
+
+    @MainActor
+    func testClosingTheResultAndCancelling() throws {
+        try open(tab: "Home", sample)
+        app.buttons["home-scan-receipt"].firstMatch.tap()
+        waitForResult("Amounts check out")
+        let photo = app.images["receipt-photo"].firstMatch
+        app.buttons["Dismiss"].firstMatch.tap()
+        XCTAssertTrue(app.segmentedControls["home-chart-picker"].waitForExistence(timeout: patience), "The month is back beside the form")
+        XCTAssertFalse(photo.exists)
+        XCTAssertFalse(result.exists)
+        waitForAmount("42.51")
+        picture("83 The result closed")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.staticTexts["Recent Transactions"].waitForExistence(timeout: patience))
+        XCTAssertFalse(app.staticTexts["-$42.51"].exists, "Nothing is saved")
+    }
+
+    /// While a receipt is read, its page is the only one that can be used.
+    @MainActor
+    func testReadingOnAPage() throws {
+        let photo = receipt("01-restaurant-suggested-tip")
+        try open(tab: "Home", ["-ui-test-receipt", "-ui-test-receipt-slow", "-ui-test-receipt-files", "\(photo),\(photo)"])
+        let middle = app.windows.firstMatch.frame.midX
+        let scan = app.buttons["home-scan-receipt"].firstMatch
+        scan.tap()
+        let stop = app.buttons["receipt-reading-cancel"].firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: patience))
+        XCTAssertLessThan(stop.frame.maxX, middle)
+        XCTAssertTrue(app.images["receipt-photo"].firstMatch.exists)
+        XCTAssertFalse(scan.isEnabled)
+        XCTAssertFalse(app.buttons["Add expense"].firstMatch.isEnabled)
+        XCTAssertFalse(app.staticTexts["[Demo] Coffee at Atlas"].isEnabled, "The list waits")
+        tap(atX: 0.65, y: 0.2)
+        XCTAssertFalse(app.navigationBars["Edit Expense"].exists, "An expense that waits opens nothing")
+        stop.tap()
+        XCTAssertTrue(app.segmentedControls["home-chart-picker"].waitForExistence(timeout: patience))
+        XCTAssertTrue(scan.isEnabled)
+        Thread.sleep(forTimeInterval: 7)
+        XCTAssertFalse(app.textFields["expense-amount"].exists, "A cancelled scan opens nothing")
+        XCTAssertFalse(app.navigationBars["Edit Expense"].exists)
+
+        scan.tap()
+        XCTAssertTrue(stop.waitForExistence(timeout: patience))
+        picture("84 Reading")
+        assertNothingOnTheFold("Reading")
+        waitForResult("Amounts check out")
+    }
+
+    /// The same from the form, whose own words are kept.
+    @MainActor
+    func testScanningFromTheForm() throws {
+        let photo = receipt("01-restaurant-suggested-tip")
+        try open(tab: "Home", ["-ui-test-receipt", "-ui-test-receipt-slow", "-ui-test-receipt-files", "\(photo),\(photo)"])
+        let middle = app.windows.firstMatch.frame.midX
+        app.buttons["Add expense"].firstMatch.tap()
+        let amount = app.textFields["expense-amount"].firstMatch
+        XCTAssertTrue(amount.waitForExistence(timeout: patience))
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: patience))
+        amount.typeText("7")
+        app.buttons["keyboard-dismiss"].firstMatch.tap()
+        app.buttons["scan-receipt"].firstMatch.tap()
+        let stop = app.buttons["receipt-reading-cancel"].firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: patience))
+        XCTAssertLessThan(stop.frame.maxX, middle)
+        XCTAssertFalse(app.buttons["Save"].isEnabled, "The form waits")
+        XCTAssertTrue(app.navigationBars["New Expense"].buttons["Cancel"].isEnabled, "It can still be closed")
+        tap(atX: 0.7, y: 0.6)
+        picture("85 Reading from the form")
+        stop.tap()
+        XCTAssertTrue(app.segmentedControls["home-chart-picker"].waitForExistence(timeout: patience))
+        waitForAmount("7.00")
+        XCTAssertTrue(app.buttons["Save"].isHittable)
+        app.buttons["scan-receipt"].firstMatch.tap()
+        waitForResult("Amounts check out")
+        waitForAmount("42.51")
+        picture("86 A receipt read from the form")
+    }
+
+    /// Real readings: an old receipt, one in another language and currency,
+    /// and a photo that is no receipt.
+    @MainActor
+    func testReceiptsWithSomethingToCheck() throws {
+        try open(tab: "Home", ["-ui-test-receipt-files", [receipt("13-photo-hudson-lantern-bistro"), receipt("12-not-a-receipt")].joined(separator: ",")])
+        app.buttons["home-scan-receipt"].firstMatch.tap()
+        waitForResult("before saving")
+        waitForAmount("262.39")
+        assertNothingOnTheFold("An old receipt")
+        picture("87 An old receipt")
+        app.navigationBars["New Expense"].buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["New Expense"].waitForNonExistence(timeout: patience))
+        app.buttons["home-scan-receipt"].firstMatch.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: patience))
+        picture("88 No receipt")
+        alert.buttons["OK"].tap()
+        XCTAssertTrue(app.segmentedControls["home-chart-picker"].waitForExistence(timeout: patience))
+        XCTAssertFalse(app.images["receipt-photo"].firstMatch.exists)
+        app.terminate()
+
+        try open(tab: "首页", isChinese: true, ["-ui-test-receipt-files", receipt("26-chinese-takeout-fees")])
+        app.buttons["home-scan-receipt"].firstMatch.tap()
+        waitForAmount("81.00")
+        XCTAssertTrue(result.waitForExistence(timeout: patience))
+        assertNothingOnTheFold("Chinese receipt")
+        picture("89 Chinese receipt")
+        app.terminate()
+
+        try open(tab: "Home", sample + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"])
+        app.buttons["home-scan-receipt"].firstMatch.tap()
+        waitForResult("Amounts check out")
+        assertNothingOnTheFold("Larger text")
+        picture("90 Larger text")
+    }
+
+    @MainActor
+    func testReadingInSplitBill() throws {
+        let photo = receipt("01-restaurant-suggested-tip")
+        try open(tab: "Split Bill", ["-ui-test-receipt", "-ui-test-receipt-slow", "-ui-test-receipt-files", "\(photo),\(photo)"])
+        let middle = app.windows.firstMatch.frame.midX
+        let stop = app.buttons["receipt-reading-cancel"].firstMatch
+        app.buttons["scan-receipt"].firstMatch.tap()
+        XCTAssertTrue(stop.waitForExistence(timeout: patience))
+        XCTAssertGreaterThan(stop.frame.minX, middle, "Where the result will be")
+        XCTAssertFalse(app.buttons["Add person"].firstMatch.isEnabled, "The bill waits")
+        assertNothingOnTheFold("Reading in Quick Split")
+        picture("91 Reading in Quick Split")
+        stop.tap()
+        XCTAssertTrue(stop.waitForNonExistence(timeout: patience))
+        app.buttons["By Item"].firstMatch.tap()
+        app.buttons["scan-receipt"].firstMatch.tap()
+        XCTAssertTrue(stop.waitForExistence(timeout: patience))
+        XCTAssertGreaterThan(stop.frame.minX, middle)
+        picture("92 Reading in By Item")
+        XCTAssertTrue(app.buttons.matching(identifier: "split-row-item").firstMatch.waitForExistence(timeout: patience))
+        XCTAssertFalse(app.images["receipt-photo"].firstMatch.exists)
+    }
+
     // MARK: - Split Bill
 
     @MainActor
@@ -584,6 +792,29 @@ final class DuoUITests: XCTestCase {
         app.buttons["scan-receipt"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["receipt-ai-disclaimer"].waitForExistence(timeout: patience))
         picture("72 Table, Quick Split after a scan")
+    }
+
+    /// The receipt faces everyone, and the way out is beside it.
+    @MainActor
+    func testReadingOnATable() throws {
+        let photo = receipt("01-restaurant-suggested-tip")
+        try openPropped(["-ui-test-receipt", "-ui-test-receipt-slow", "-ui-test-receipt-files", "\(photo),\(photo)"])
+        let middle = app.windows.firstMatch.frame.midY
+        let stop = app.buttons["receipt-reading-cancel"].firstMatch
+        app.buttons["scan-receipt"].firstMatch.tap()
+        XCTAssertTrue(stop.waitForExistence(timeout: patience))
+        XCTAssertLessThan(stop.frame.maxY, middle - 20)
+        assertNothingOnTheHinge("Reading in Quick Split")
+        picture("77 Table, reading")
+        stop.tap()
+        XCTAssertTrue(stop.waitForNonExistence(timeout: patience))
+        app.buttons["Home"].firstMatch.tap()
+        app.buttons["home-scan-receipt"].firstMatch.tap()
+        XCTAssertTrue(stop.waitForExistence(timeout: patience))
+        XCTAssertLessThan(stop.frame.maxY, middle - 20)
+        picture("78 Table, reading from Home")
+        XCTAssertTrue(app.staticTexts["receipt-ai-disclaimer"].waitForExistence(timeout: patience))
+        picture("79 Table, the form")
     }
 
     @MainActor

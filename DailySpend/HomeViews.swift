@@ -54,6 +54,7 @@ struct HomeView: View {
                         expenses: filteredExpenses,
                         choice: $choice,
                         form: expenseSheet == nil ? nil : form,
+                        scanner: scanner,
                         showsMonthPicker: $showsMonthPicker,
                         themeColor: themeColor,
                         isBudgetEnabled: isBudgetEnabled,
@@ -126,13 +127,17 @@ struct HomeView: View {
                         }
                         .accessibilityLabel(L10n.isZh ? "导出账单" : "Export expenses")
                         .accessibilityHint(L10n.isZh ? "导出当前月份的账单 CSV 文件" : "Exports this month's expenses as a CSV file.")
+                        .disabled(isReadingBesideButtons)
                     }
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
-                    HomeScanButton(controller: scanner, themeColor: themeColor)
+                    let buttonColor = themeColor.opacity(isReadingBesideButtons ? 0.35 : 1)
+                    HomeScanButton(controller: scanner, themeColor: buttonColor)
+                        .disabled(isReadingBesideButtons)
                     Button(action: { expenseSheet = .add }) {
-                        Image(systemName: "plus").font(.system(size: 20, weight: .bold)).foregroundStyle(themeColor)
+                        Image(systemName: "plus").font(.system(size: 20, weight: .bold)).foregroundStyle(buttonColor)
                     }
+                    .disabled(isReadingBesideButtons)
                     .accessibilityLabel(L10n.isZh ? "添加账单" : "Add expense")
                     .accessibilityHint(L10n.isZh ? "手动记录一笔新支出" : "Record a new expense.")
                 }
@@ -168,10 +173,12 @@ struct HomeView: View {
                 Text(deleteErrorMessage)
             }
         }
-        .receiptScanning(scanner, themeColor: themeColor)
+        .receiptScanning(scanner, themeColor: themeColor, progress: .firstPage)
+        .onChange(of: expenseSheet == nil) { _, isClosed in if isClosed { form.close() } }
         .onAppear {
             scanner.onDraft = { draft in
                 guard expenseSheet == nil else { return }
+                form.show(draft, photo: scanner.photo)
                 expenseSheet = .review(draft)
             }
             openPendingQuickAdd()
@@ -187,6 +194,10 @@ struct HomeView: View {
             openPendingScan()
         }
     }
+
+    /// On iPhone Duo the buttons are in a column of their own, which nothing
+    /// covers while a receipt is read.
+    private var isReadingBesideButtons: Bool { DuoFeatures.twoPages && scanner.isReading }
 
     private func edit(_ expense: Expense) {
         guard expenseSheet == nil else { return }

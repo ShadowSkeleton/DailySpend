@@ -38,9 +38,43 @@ final class ExpenseFormLink {
         var number = 0
     }
 
+    /// What a scan filled the form with, and the photo it was read from.
+    struct Receipt {
+        let draft: ReceiptDraft
+        let photo: [ReceiptPage]
+    }
+
     fileprivate(set) var category: String?
     fileprivate(set) var day: Date?
+    /// The form's amount once typing rests, to check it against the receipt.
+    fileprivate(set) var amount: Money?
     private(set) var request = Request()
+    private(set) var receipt: Receipt?
+    /// Counts how often the page closed what a scan found.
+    private(set) var dismissals = 0
+    /// The form's own scans.
+    private(set) var scanner: ReceiptScanController?
+
+    func follow(_ scanner: ReceiptScanController) {
+        self.scanner = scanner
+    }
+
+    func show(_ draft: ReceiptDraft, photo: [ReceiptPage]) {
+        receipt = Receipt(draft: draft, photo: photo)
+    }
+
+    func dismissReceipt() {
+        receipt = nil
+        dismissals += 1
+    }
+
+    /// The form is gone, and with it the photo, whether it was saved or not.
+    func close() {
+        scanner?.cancel()
+        scanner = nil
+        receipt = nil
+        amount = nil
+    }
 
     func pick(category: String? = nil, day: Date? = nil) {
         request = Request(category: category, day: day, number: request.number + 1)
@@ -60,9 +94,11 @@ struct ExpenseFormFollower: ViewModifier {
     let form: ExpenseFormLink?
     @Binding var category: String
     @Binding var date: Date
+    var amount: Money?
 
     func body(content: Content) -> some View {
         content
+            .onChange(of: amount, initial: true) { _, amount in form?.amount = amount }
             .onChange(of: category, initial: true) { _, category in form?.category = category }
             .onChange(of: date, initial: true) { _, date in form?.day = date }
             .onChange(of: form?.request) { _, request in
@@ -161,6 +197,8 @@ struct HomePages: View {
     @Binding var choice: HomeChoice
     /// The open form, if there is one.
     let form: ExpenseFormLink?
+    /// Home's own scans, which open a form when they are done.
+    let scanner: ReceiptScanController
     @Binding var showsMonthPicker: Bool
     let themeColor: Color
     let isBudgetEnabled: Bool
@@ -172,17 +210,45 @@ struct HomePages: View {
     let onOpenSplitBill: () -> Void
 
     var body: some View {
+        let scan = form == nil ? scanner : form?.scanner
         FoldAwarePanes {
-            HomeMonthPage(month: $month, expenses: expenses, choice: $choice, form: form, showsMonthPicker: $showsMonthPicker, themeColor: themeColor,
-                          isBudgetEnabled: isBudgetEnabled, budgetAmount: budgetAmount, categoryBudgets: categoryBudgets)
+            if scan?.isReading == true || form?.receipt != nil {
+                HomeReceiptPage(scan: scan, form: form, themeColor: themeColor)
+            } else {
+                HomeMonthPage(month: $month, expenses: expenses, choice: $choice, form: form, showsMonthPicker: $showsMonthPicker, themeColor: themeColor,
+                              isBudgetEnabled: isBudgetEnabled, budgetAmount: budgetAmount, categoryBudgets: categoryBudgets)
+            }
         } secondary: {
-            HomeExpensesPage(month: month, isEmpty: expenses.isEmpty, shown: choice.expenses(in: expenses), choice: $choice, themeColor: themeColor,
+            HomeExpensesPage(isWaiting: scanner.isReading, month: month, isEmpty: expenses.isEmpty, shown: choice.expenses(in: expenses), choice: $choice, themeColor: themeColor,
                              onEdit: onEdit, onDelete: onDelete, onAdd: onAdd, onOpenSplitBill: onOpenSplitBill)
         }
         // The bar at the top is empty: its buttons are in the column at the side.
         .ignoresSafeArea(.container, edges: .top)
         // The keyboard belongs to the form on top of the second page.
         .ignoresSafeArea(.keyboard, edges: .bottom)
+    }
+}
+
+/// The receipt being read, or the one the form was filled from, in place of
+/// the month until the form is done.
+private struct HomeReceiptPage: View {
+    let scan: ReceiptScanController?
+    let form: ExpenseFormLink?
+    let themeColor: Color
+
+    var body: some View {
+        let reading = scan.flatMap { $0.isReading ? $0 : nil }
+        let draft = reading == nil ? form?.receipt?.draft.checked(with: form?.amount) : nil
+        ReceiptPhotoPage(photo: reading?.photo ?? form?.receipt?.photo ?? [], isReading: reading != nil, total: draft?.totalPlace,
+                         totalColor: draft.map { ReceiptDraftWords(draft: $0, context: .expense).totalColor(themeColor) } ?? themeColor, themeColor: themeColor) {
+            if let reading {
+                ReceiptReadingRow(themeColor: themeColor, onCancel: reading.cancel)
+            } else if let draft {
+                ReceiptDraftBanner(draft: draft, context: .expense, themeColor: themeColor, isOnPage: true) {
+                    withAnimation(.snappy) { form?.dismissReceipt() }
+                }
+            }
+        }
     }
 }
 
@@ -313,6 +379,8 @@ private struct HomeCategories: View {
 }
 
 private struct HomeExpensesPage: View {
+    /// For a scan, which opens a form here when it is done.
+    let isWaiting: Bool
     let month: Date
     let isEmpty: Bool
     let shown: [Expense]
@@ -347,6 +415,7 @@ private struct HomeExpensesPage: View {
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
+                .disabled(isWaiting)
             }
         }
     }

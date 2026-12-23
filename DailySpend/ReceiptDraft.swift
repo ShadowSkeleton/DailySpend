@@ -28,6 +28,8 @@ nonisolated struct ReceiptDraft: Equatable, Sendable {
         case totalMismatch(calculated: Money, printed: Money)
         /// The total read isn't printed anywhere on the receipt.
         case totalNotPrinted(Money)
+        /// The form has another amount than the receipt comes to.
+        case amountDiffers(receipt: Money, form: Money)
         case itemsAdjusted(by: Money)
         case differentCurrency(String)
         case textTruncated
@@ -58,6 +60,10 @@ nonisolated struct ReceiptDraft: Equatable, Sendable {
     /// Whether the total appears on the receipt's own rows; nil when the
     /// rows weren't checked, as for a total-only read.
     var totalIsPrinted: Bool?
+    /// Where the total is in the photo, when the reader can tell.
+    var totalPlace: ReceiptPlace?
+    /// What the receipt comes to, when the form has another amount.
+    private(set) var receiptTotal: Money?
 
     // MARK: - Values used by the forms
 
@@ -133,7 +139,9 @@ nonisolated struct ReceiptDraft: Equatable, Sendable {
     var issues: [Issue] {
         var issues: [Issue] = []
         if amountToRecord == nil { issues.append(.totalNotFound) }
-        if let printed = amountToRecord, totalIsPrinted == false {
+        if let receiptTotal, let amount = amountToRecord {
+            issues.append(.amountDiffers(receipt: receiptTotal, form: amount))
+        } else if let printed = amountToRecord, totalIsPrinted == false {
             issues.append(.totalNotPrinted(printed))
         } else if let printed = amountToRecord, let calculated = calculatedTotal, calculated != printed {
             issues.append(.totalMismatch(calculated: calculated, printed: printed))
@@ -163,6 +171,30 @@ nonisolated struct ReceiptDraft: Equatable, Sendable {
         return !items.isEmpty && itemsTotal - (discount ?? .zero) + (tax ?? .zero) + (tip ?? .zero) == total
     }
 
+    /// The same reading with the amount that is in the form now. Only the total
+    /// is checked again: a misread one can be put right by hand. Another amount
+    /// is fine to save, such as one person's part, so it is only pointed out.
+    func checked(with amount: Money?) -> ReceiptDraft {
+        guard let amount, amount > .zero, amount != total else { return self }
+        var draft = self
+        draft.total = amount
+        if draft.calculatedTotal == amount {
+            draft.totalIsPrinted = true
+        } else {
+            // Not looked for on the receipt.
+            draft.totalIsPrinted = nil
+            draft.receiptTotal = isVerified ? total : calculatedTotal
+        }
+        return draft
+    }
+
+    /// The reading with the place of its total in the photos it came from.
+    func placed(in pages: [ReceiptReader.RecognizedPage]) -> ReceiptDraft {
+        var draft = self
+        draft.totalPlace = ReceiptPlace.total(total, in: pages)
+        return draft
+    }
+
     /// How much a reading's problems matter, for choosing between two reads.
     var issueSeverity: Int {
         issues.reduce(0) { score, issue in
@@ -172,7 +204,7 @@ nonisolated struct ReceiptDraft: Equatable, Sendable {
             case .totalMismatch: score + 5
             case .itemsAdjusted: score + 2
             case .textTruncated: score + 1
-            case .differentCurrency: score
+            case .amountDiffers, .differentCurrency: score
             }
         }
     }

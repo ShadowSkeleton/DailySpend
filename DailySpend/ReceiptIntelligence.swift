@@ -136,7 +136,7 @@ nonisolated struct ReceiptReader: ReceiptReading {
                 #if DEBUG
                 Self.saveDebugLog(rows: rows, draft: draft)
                 #endif
-                if draft.amountToRecord != nil || !draft.items.isEmpty { return draft }
+                if draft.amountToRecord != nil || !draft.items.isEmpty { return draft.placed(in: recognized) }
             } catch is CancellationError where Task.isCancelled {
                 throw CancellationError()
             } catch {
@@ -151,7 +151,7 @@ nonisolated struct ReceiptReader: ReceiptReading {
 
         try Task.checkCancellation()
         guard let total = Self.totalOnly(from: lines) else { throw ReceiptReadingError.nothingFound }
-        return ReceiptDraft(total: Money(total), source: .textRecognition)
+        return ReceiptDraft(total: Money(total), source: .textRecognition).placed(in: recognized)
     }
 
     private static func deviceModelReading(of pages: [RecognizedPage]) -> (@Sendable ([String]) async throws -> ReceiptDraft)? {
@@ -254,12 +254,8 @@ nonisolated struct ReceiptReader: ReceiptReading {
                     ReceiptAmountParser.Line(text: $0.string, boundingBox: observation.boundingBox)
                 }
             }
-            // Observations use the upright image, so sideways orientations
-            // swap the pixel dimensions used to measure tilt.
-            let isSideways = [.left, .right, .leftMirrored, .rightMirrored].contains(page.orientation)
-            let size = isSideways
-                ? CGSize(width: page.image.height, height: page.image.width)
-                : CGSize(width: page.image.width, height: page.image.height)
+            // Observations use the upright image, and so does the tilt.
+            let size = page.uprightSize
             let baselineAngle = ReceiptSkew.angle(
                 baselines: observations.map { (left: $0.bottomLeft, right: $0.bottomRight, height: $0.boundingBox.height) },
                 imageSize: size
@@ -398,7 +394,7 @@ nonisolated struct ReceiptModelExtractor {
                 notes.append("Subtotal, tax, and tip must match the amounts printed on those rows, and the total must be the Total row.")
             case .itemsAdjusted:
                 notes.append("List every item row once with its printed line price; don't add or repeat items.")
-            case .differentCurrency, .textTruncated:
+            case .amountDiffers, .differentCurrency, .textTruncated:
                 break
             }
         }

@@ -18,38 +18,49 @@ final class ReceiptScanController {
     var photoSelection: PhotosPickerItem?
     var errorMessage: String?
     private(set) var isReading = false
+    /// What is being read, for the page of an open iPhone Duo that shows it.
+    /// It is gone as soon as the reading ends; `onDraft` can still see it.
+    private(set) var photo: [ReceiptPage] = []
 
     @ObservationIgnored var onDraft: ((ReceiptDraft) -> Void)?
     @ObservationIgnored private let reader: any ReceiptReading
+    @ObservationIgnored private let showsPhoto: Bool
     @ObservationIgnored private var readingTask: Task<Void, Never>?
 
-    init(reader: any ReceiptReading = ReceiptReader()) {
+    init(reader: any ReceiptReading = ReceiptReader(), showsPhoto: Bool = DuoFeatures.twoPages) {
         self.reader = reader
+        self.showsPhoto = showsPhoto
     }
 
     func start(_ source: ReceiptCaptureSource) {
         #if DEBUG
+        // UI tests and screenshots can't drive the camera; this feeds a fixed
+        // synthetic receipt through the same review path instead, with the
+        // photo passed at launch, if any.
+        if ProcessInfo.processInfo.arguments.contains(ReceiptDraft.uiTestLaunchArgument) {
+            let isSlow = ProcessInfo.processInfo.arguments.contains(ReceiptDraft.uiTestSlowArgument)
+            let page = showsPhoto ? ReceiptDraft.nextUITestReceiptFile() : nil
+            guard isSlow || page != nil else {
+                onDraft?(ReceiptDraft.uiTestSample)
+                return
+            }
+            // Holds the reading on screen long enough to inspect it.
+            isReading = true
+            photo = page.map { [$0] } ?? []
+            readingTask = Task {
+                let pages = (try? await ReceiptReader.recognize(photo)) ?? []
+                if isSlow { try? await Task.sleep(for: .seconds(6)) }
+                guard !Task.isCancelled else { return }
+                var draft = ReceiptDraft.uiTestSample.placed(in: pages)
+                draft.totalIsPrinted = draft.totalPlace == nil ? nil : true
+                finish(draft)
+            }
+            return
+        }
         // UI tests can't drive the photo picker; this reads the next image
         // file passed at launch with the real on-device reader.
         if let page = ReceiptDraft.nextUITestReceiptFile() {
             read([page])
-            return
-        }
-        // UI tests and screenshots can't drive the camera; this feeds a fixed
-        // synthetic receipt through the same review path instead.
-        if ProcessInfo.processInfo.arguments.contains(ReceiptDraft.uiTestLaunchArgument) {
-            guard ProcessInfo.processInfo.arguments.contains(ReceiptDraft.uiTestSlowArgument) else {
-                onDraft?(ReceiptDraft.uiTestSample)
-                return
-            }
-            // Holds the reading overlay on screen long enough to inspect it.
-            isReading = true
-            readingTask = Task {
-                try? await Task.sleep(for: .seconds(6))
-                guard !Task.isCancelled else { return }
-                isReading = false
-                onDraft?(ReceiptDraft.uiTestSample)
-            }
             return
         }
         #endif
@@ -69,19 +80,25 @@ final class ReceiptScanController {
     func read(_ pages: [ReceiptPage]) {
         readingTask?.cancel()
         isReading = true
+        photo = showsPhoto ? pages : []
         readingTask = Task {
             do {
                 let draft = try await reader.read(pages)
                 guard !Task.isCancelled else { return }
-                isReading = false
-                onDraft?(draft)
+                finish(draft)
             } catch is CancellationError {
-                isReading = false
+                finish()
             } catch {
-                isReading = false
+                finish()
                 errorMessage = error.localizedDescription
             }
         }
+    }
+
+    private func finish(_ draft: ReceiptDraft? = nil) {
+        isReading = false
+        if let draft { onDraft?(draft) }
+        photo = []
     }
 
     func readSelectedPhoto() {
@@ -106,25 +123,41 @@ final class ReceiptScanController {
     func cancel() {
         readingTask?.cancel()
         readingTask = nil
-        isReading = false
+        finish()
     }
+}
+
+/// Where the progress of a scan is shown.
+enum ReceiptReadingPlace {
+    /// Over this view, as on every other device.
+    case here
+    /// On the first or the second page of an open iPhone Duo. While the phone
+    /// stands on a table, on the half that faces you.
+    case firstPage, secondPage
+    /// On the page beside this view, which waits meanwhile.
+    case pageBeside
 }
 
 extension View {
     /// Presents the camera, photo picker, reading progress, and errors for a
     /// receipt scan started from this view.
-    func receiptScanning(_ controller: ReceiptScanController, themeColor: Color) -> some View {
-        modifier(ReceiptScanningModifier(controller: controller, themeColor: themeColor))
+    func receiptScanning(_ controller: ReceiptScanController, themeColor: Color, progress place: ReceiptReadingPlace = .here) -> some View {
+        modifier(ReceiptScanningModifier(controller: controller, themeColor: themeColor, place: place))
     }
 }
 
 private struct ReceiptScanningModifier: ViewModifier {
     @Bindable var controller: ReceiptScanController
     let themeColor: Color
+    let place: ReceiptReadingPlace
     @AppStorage("showScanTip") private var showScanTip = true
+    @Environment(\.devicePosture) private var posture
 
     func body(content: Content) -> some View {
         content
+            // What lies under a veil waits, also for VoiceOver. A view that
+            // shows the progress on a page of its own sees to it itself.
+            .disabled(controller.isReading && place == .secondPage && posture != .compact)
             .fullScreenCover(isPresented: $controller.isCameraPresented) {
                 ReceiptScannerView(
                     onCapture: { pages in
@@ -147,8 +180,7 @@ private struct ReceiptScanningModifier: ViewModifier {
             }
             .overlay {
                 if controller.isReading {
-                    ReceiptReadingOverlay(themeColor: themeColor, onCancel: controller.cancel)
-                        .transition(.opacity)
+                    progress.transition(.opacity)
                 }
             }
             .animation(.snappy, value: controller.isReading)
@@ -164,6 +196,71 @@ private struct ReceiptScanningModifier: ViewModifier {
             } message: {
                 Text(controller.errorMessage ?? "")
             }
+    }
+
+    @ViewBuilder
+    private var progress: some View {
+        let page = ReceiptPhotoPage(photo: controller.photo, isReading: true, themeColor: themeColor) {
+            ReceiptReadingRow(themeColor: themeColor, onCancel: controller.cancel)
+        }
+        .background(ReceiptReadingVeil.background.ignoresSafeArea())
+        switch (posture, place) {
+        case (.compact, _), (_, .here), (.tabletop, .pageBeside):
+            ReceiptReadingOverlay(themeColor: themeColor, onCancel: controller.cancel)
+        case (.openFlat, .pageBeside):
+            ReceiptReadingVeil()
+        case (.openFlat, .firstPage):
+            // The first page shows it by itself, and goes on to the result.
+            FoldAwarePanes { Color.clear } secondary: { ReceiptReadingVeil() }
+        case (.openFlat, .secondPage):
+            FoldAwarePanes { ReceiptReadingVeil() } secondary: { page }
+                .ignoresSafeArea(.keyboard, edges: .bottom)
+        case (.tabletop, _):
+            FoldAwarePanes { page } secondary: { ReceiptReadingVeil() }
+                .ignoresSafeArea(.keyboard, edges: .bottom)
+        }
+    }
+}
+
+/// Lies over what waits for a scan to finish.
+private struct ReceiptReadingVeil: View {
+    static var background: Color { Color(uiColor: .systemGroupedBackground) }
+
+    var body: some View {
+        Self.background.opacity(0.7)
+            .contentShape(Rectangle())
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
+    }
+}
+
+/// The steps of a reading under its photo, and the way out.
+struct ReceiptReadingRow: View {
+    let themeColor: Color
+    let onCancel: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "doc.text.viewfinder")
+                .font(.largeTitle)
+                .foregroundStyle(themeColor)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                ReceiptReadingStatus(isOnPage: true)
+                Label(L10n.isZh ? "在此设备上处理" : "Processed on this device", systemImage: "lock.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Button(L10n.cancel, action: onCancel)
+                .font(.subheadline.weight(.semibold))
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
+                .tint(themeColor)
+                .accessibilityIdentifier("receipt-reading-cancel")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(L10n.isZh ? "正在读取收据" : "Reading receipt")
     }
 }
 
@@ -241,6 +338,8 @@ private struct ReceiptReadingOverlay: View {
 /// Steps through what the reader is doing, so a few seconds of waiting
 /// feel like progress rather than a stall.
 private struct ReceiptReadingStatus: View {
+    /// Larger, and beside its symbol instead of under a picture.
+    var isOnPage = false
     @State private var start = Date()
 
     private let steps = L10n.isZh
@@ -251,13 +350,15 @@ private struct ReceiptReadingStatus: View {
         TimelineView(.periodic(from: start, by: 1.6)) { context in
             let step = min(Int(context.date.timeIntervalSince(start) / 1.6), steps.count - 1)
             Text(steps[step])
-                .font(.headline)
+                .font(isOnPage ? .title3.bold() : .headline)
+                .lineLimit(isOnPage ? 1 : nil)
+                .minimumScaleFactor(isOnPage ? 0.7 : 1)
                 .id(step)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, alignment: isOnPage ? .leading : .center)
                 .transition(.push(from: .bottom))
                 .animation(.snappy, value: step)
         }
-        .frame(height: 24)
+        .frame(height: isOnPage ? 30 : 24)
         .clipped()
     }
 }
@@ -429,12 +530,26 @@ struct ReceiptDraftWords {
         return themeColor
     }
 
-    /// A check failed on what was read, not just an older receipt date or
-    /// another currency, which a new photo can't change.
+    /// The total alone: a line around it in the photo says whether it agrees.
+    func totalColor(_ themeColor: Color) -> Color {
+        let isDoubtful = draft.issues.contains { issue in
+            switch issue {
+            case .totalNotFound, .totalMismatch, .totalNotPrinted, .amountDiffers: true
+            case .itemsAdjusted, .differentCurrency, .textTruncated: false
+            }
+        }
+        return isDoubtful ? .orange : draft.isVerified ? .green : themeColor
+    }
+
+    /// A check failed on what was read, not just an older receipt date,
+    /// another currency, or an amount typed by hand, which a new photo can't
+    /// change.
     var hasScanIssues: Bool {
         draft.issues.contains { issue in
-            if case .differentCurrency = issue { return false }
-            return message(for: issue) != nil
+            switch issue {
+            case .amountDiffers, .differentCurrency: false
+            default: message(for: issue) != nil
+            }
         }
     }
 
@@ -518,6 +633,10 @@ struct ReceiptDraftWords {
             return L10n.isZh
                 ? "请核对总额：\(sum) = \(currency(calculated))，但总额读到的是 \(currency(printed))。"
                 : "Check the total. The receipt’s parts add up to \(currency(calculated)) (\(sum)), but the total reads \(currency(printed))."
+        case .amountDiffers(let receipt, let form):
+            return L10n.isZh
+                ? "请核对金额：收据上是 \(currency(receipt))，这里填的是 \(currency(form))。"
+                : "Check the amount. The receipt comes to \(currency(receipt)), but the form has \(currency(form))."
         case .itemsAdjusted(let adjustment):
             guard context == .split else { return nil }
             if adjustment > .zero {
@@ -545,6 +664,8 @@ struct ReceiptDraftBanner: View {
     let draft: ReceiptDraft
     let context: ReceiptDraftWords.Context
     let themeColor: Color
+    /// Larger and without a card, under the photo it belongs to.
+    var isOnPage = false
     let onDismiss: () -> Void
 
     var body: some View {
@@ -552,14 +673,14 @@ struct ReceiptDraftBanner: View {
         let warnings = words.warnings
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: words.symbol)
-                .font(.title3)
+                .font(isOnPage ? .largeTitle : .title3)
                 .foregroundStyle(words.color(themeColor))
-                .frame(width: 28)
+                .frame(width: isOnPage ? 40 : 28)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(words.title)
-                        .font(.subheadline.weight(.semibold))
+                        .font(isOnPage ? .title3.bold() : .subheadline.weight(.semibold))
                     if !words.summary.isEmpty {
                         Text(words.summary)
                             .font(.footnote)
@@ -603,14 +724,17 @@ struct ReceiptDraftBanner: View {
                 Image(systemName: "xmark.circle.fill")
                     .font(.title3)
                     .foregroundStyle(.tertiary)
+                    .padding(isOnPage ? 10 : 0)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(isOnPage ? -10 : 0)
             .accessibilityLabel(L10n.isZh ? "关闭提示" : "Dismiss")
         }
-        .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .padding(isOnPage ? 0 : 16)
+        .background(Color(uiColor: .secondarySystemGroupedBackground).opacity(isOnPage ? 0 : 1), in: RoundedRectangle(cornerRadius: 16))
         .overlay {
-            if !warnings.isEmpty {
+            if !warnings.isEmpty && !isOnPage {
                 RoundedRectangle(cornerRadius: 16).strokeBorder(Color.orange.opacity(0.35), lineWidth: 1)
             }
         }
