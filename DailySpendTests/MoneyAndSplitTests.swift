@@ -652,8 +652,22 @@ final class MoneyAndSplitTests: XCTestCase {
         // Pasted with a currency or with spaces.
         for (text, amount) in [("$1,500", 1500), ("1500元", 1500), ("￥36", 36), (" 12.5 ", 12.5)] { XCTAssertEqual(read(text, us), amount, text) }
         for space in [" ", "\u{00A0}", "\u{202F}"] { XCTAssertEqual(read("1\(space)234,56", Locale(identifier: "fr_FR")), 1234.56) }
+        for (text, amount) in [("$ 12.50", 12.5), ("1 234 567", 1_234_567), ("3.54.", 3.54), ("3..", 3)] { XCTAssertEqual(read(text, us), amount, text) }
         // Not a number: nothing can be saved, not even the part before it.
-        for text in ["", ".", "4.5.6", "1.002.34", "4.005.67"] { XCTAssertNil(read(text, us), text) }
+        for text in ["", ".", "..", "4.5.6", "1.002.34", "4.005.67", "3 50", "$5 $6", "12 3456"] { XCTAssertNil(read(text, us), text) }
+    }
+
+    /// The button must not appear before the keyboard, however late it comes.
+    func testTheHideKeyboardButtonWaitsForTheKeyboard() {
+        func delay(_ isFocused: Bool, _ isMoving: Bool, _ isUp: Bool) -> Duration {
+            SettledKeyboardButton.delay(isFocused: isFocused, isMoving: isMoving, isUp: isUp)
+        }
+        XCTAssertEqual(delay(true, false, false), .seconds(2), "Focused, and the keyboard hasn't begun")
+        XCTAssertEqual(delay(true, true, false), .seconds(2), "On its way up")
+        XCTAssertEqual(delay(true, false, true), .milliseconds(250), "Up")
+        XCTAssertEqual(delay(false, true, true), .seconds(2), "On its way down")
+        XCTAssertEqual(delay(false, false, true), .milliseconds(250), "Another field has the keyboard")
+        XCTAssertEqual(delay(false, false, false), .milliseconds(250), "Down")
     }
 
     func testShownAmountsKeepTheirCentsAndReadBackTheSame() {

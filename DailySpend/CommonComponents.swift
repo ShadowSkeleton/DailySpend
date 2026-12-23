@@ -182,9 +182,17 @@ struct NumberField: View {
 
     /// Nil unless the whole text is a number, so "4.5.6" can't be saved as 4.5.
     /// Digits deleted from "1,234.50" leave "1,23", which still means 123.
-    /// Pasted text may have a currency ("1500元") or spaces ("1 234,56").
+    /// Pasted text may have one currency ("1500元") and spaces between
+    /// thousands ("1 234,56"), but "3 50" isn't 350. One separator too many at
+    /// the end ("3.54.") changes nothing.
     nonisolated static func number(from text: String, locale: Locale = .autoupdatingCurrent) -> Double? {
-        var digits = text.filter { !$0.isWhitespace && !$0.isCurrencySymbol && $0 != "元" }
+        func isCurrency(_ character: Character) -> Bool { character.isCurrencySymbol || character == "元" }
+        var digits = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if digits.first.map(isCurrency) == true { digits.removeFirst() } else if digits.last.map(isCurrency) == true { digits.removeLast() }
+        digits = digits.replacingOccurrences(of: #"(?<=\d)\s(?=\d{3}(?!\d))"#, with: "", options: .regularExpression)
+        if let decimal = locale.decimalSeparator, digits.hasSuffix(decimal), digits.components(separatedBy: decimal).count == 3 {
+            digits.removeLast(decimal.count)
+        }
         if let grouping = locale.groupingSeparator, !grouping.isEmpty, grouping != locale.decimalSeparator {
             digits = digits.replacingOccurrences(of: grouping, with: "")
         }

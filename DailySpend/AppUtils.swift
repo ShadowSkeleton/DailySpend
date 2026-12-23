@@ -33,7 +33,7 @@ struct KeyboardVisibilityReader: ViewModifier {
 }
 
 /// Says when to show the hide-keyboard button for a focused field: a moment
-/// after the focus changes, when the keyboard has stopped moving.
+/// after the keyboard has come up and stopped moving.
 ///
 /// A button that comes or goes changes the glass behind the navigation bar's
 /// buttons. On iOS 27, when SwiftUI draws that while the keyboard is being set
@@ -42,10 +42,19 @@ struct SettledKeyboardButton: ViewModifier {
     let isFocused: Bool
     @Binding var isShown: Bool
     @State private var isMoving = false
+    @State private var isUp = false
 
     private struct Change: Equatable {
         var isFocused: Bool
         var isMoving: Bool
+        var isUp: Bool
+    }
+
+    /// After a slow start the keyboard can begin long after the focus changes.
+    /// The longer wait is for one that never reports, such as a keyboard
+    /// connected by Bluetooth.
+    nonisolated static func delay(isFocused: Bool, isMoving: Bool, isUp: Bool) -> Duration {
+        isMoving || isFocused && !isUp ? .seconds(2) : .milliseconds(250)
     }
 
     func body(content: Content) -> some View {
@@ -56,10 +65,14 @@ struct SettledKeyboardButton: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidChangeFrameNotification)) { _ in
                 isMoving = false
             }
-            .task(id: Change(isFocused: isFocused, isMoving: isMoving)) {
-                // The keyboard starts a little after the focus changes. The
-                // longer wait is for one that never says it has stopped.
-                try? await Task.sleep(for: .milliseconds(isMoving ? 1500 : 250))
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                isUp = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+                isUp = false
+            }
+            .task(id: Change(isFocused: isFocused, isMoving: isMoving, isUp: isUp)) {
+                try? await Task.sleep(for: Self.delay(isFocused: isFocused, isMoving: isMoving, isUp: isUp))
                 guard !Task.isCancelled else { return }
                 isShown = isFocused
             }
