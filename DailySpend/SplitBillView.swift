@@ -47,6 +47,9 @@ struct SplitBillView: View {
     /// Someone standing the phone on a table asked for the usual layout, for
     /// this bill.
     @State private var usesStandardView = false
+    @State private var printed: PrintedReceipt?
+    @State private var isPrintDone = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var posture: DevicePosture {
         devicePosture == .tabletop && usesStandardView ? .compact : devicePosture
@@ -135,9 +138,23 @@ struct SplitBillView: View {
                     // It stays the same view while the pages under it change with
                     // the way of splitting.
                     FoldAwarePanes {
-                        pageHeader.frame(maxHeight: .infinity, alignment: .top)
+                        ZStack {
+                            pageHeader.frame(maxHeight: .infinity, alignment: .top)
+                            if posture == .openFlat, let printed {
+                                PrintedReceiptPage(receipt: printed, isStill: isPrintDone, themeColor: themeColor, onSkip: finishPrinting)
+                                    .ignoresSafeArea()
+                                    .transition(.opacity)
+                            }
+                        }
                     } secondary: {
-                        EmptyView()
+                        // The other page waits until the receipt is shared.
+                        if posture == .openFlat, printed != nil {
+                            Color(uiColor: .systemGroupedBackground)
+                                .opacity(shareReceipt == nil ? 0.01 : 0.7)
+                                .animation(.easeOut(duration: 0.25), value: shareReceipt == nil)
+                                .ignoresSafeArea()
+                                .accessibilityHidden(true)
+                        }
                     }
                 }
             }
@@ -186,7 +203,7 @@ struct SplitBillView: View {
             }
             .modifier(KeyboardVisibilityReader(isVisible: $isKeyboardVisible))
             
-            .sheet(item: $shareReceipt) { receipt in
+            .sheet(item: $shareReceipt, onDismiss: { withAnimation(.snappy) { printed = nil } }) { receipt in
                 ShareSheet(items: [receipt.image]) { completed in
                     guard completed else { return }
                     Task { @MainActor in
@@ -194,6 +211,7 @@ struct SplitBillView: View {
                         showNewSplitConfirmation = true
                     }
                 }
+                .modifier(SecondPagePresentation())
             }
             // Clear Data Confirmation
             .alert(L10n.isZh ? "开始新的一单？" : "Start a New Split?", isPresented: $showNewSplitConfirmation) {
@@ -211,7 +229,8 @@ struct SplitBillView: View {
                 Text(shareErrorMessage)
             }
             .overlay {
-                if isGeneratingImage {
+                // On two pages the receipt itself shows that it is being made.
+                if isGeneratingImage && posture != .openFlat {
                     VStack(spacing: 10) {
                         ProgressView()
                         Text(L10n.isZh ? "正在准备收据…" : "Preparing receipt…")
@@ -240,6 +259,9 @@ struct SplitBillView: View {
             if let image = ReceiptImageExporter.image(data: data, scale: displayScale, accent: themeColor),
                image.size.width > 0,
                image.size.height > 0 {
+                if posture == .openFlat, let paper = ReceiptImageExporter.paper(data: data, scale: displayScale, accent: themeColor) {
+                    await print(image, paper: paper.image, paperEnd: paper.end)
+                }
                 shareReceipt = ShareReceipt(image: image)
             } else {
                 shareErrorMessage = L10n.isZh
@@ -251,13 +273,32 @@ struct SplitBillView: View {
             isGeneratingImage = false
         }
     }
+
+    /// Prints the receipt on the first page, up to the moment it is torn off.
+    private func print(_ image: UIImage, paper: UIImage, paperEnd: CGFloat) async {
+        isPrintDone = reduceMotion
+        let receipt = PrintedReceipt(image: image, paper: paper, paperEnd: paperEnd / image.size.height,
+                                     paperStart: ReceiptView.topMargin / image.size.height)
+        withAnimation(.easeOut(duration: 0.2)) { printed = receipt }
+        while !isPrintDone, Date().timeIntervalSince(receipt.start) < ReceiptPrint.sharing {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        // The paper still settles while the share sheet comes up.
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(ReceiptPrint.done - ReceiptPrint.sharing + 0.05))
+            if printed?.id == receipt.id { isPrintDone = true }
+        }
+    }
+
+    private func finishPrinting() { isPrintDone = true }
 }
 
 @MainActor
 enum ReceiptImageExporter {
+    /// `paperOnly` leaves out what is around the paper, at the same size.
     static func image(data: ReceiptData, scale: CGFloat, accent: Color = Color(red: 0, green: 0.78, blue: 0.7),
-                      dynamicTypeSize: DynamicTypeSize = .large) -> UIImage? {
-        let content = ReceiptView(data: data, accent: accent)
+                      dynamicTypeSize: DynamicTypeSize = .large, paperOnly: Bool = false) -> UIImage? {
+        let content = ReceiptView(data: data, accent: accent, paperOnly: paperOnly)
             .environment(\.colorScheme, .light)
             .environment(\.displayScale, scale)
             .environment(\.dynamicTypeSize, dynamicTypeSize)
@@ -273,16 +314,32 @@ enum ReceiptImageExporter {
                   size.width * size.height * scale * scale <= 24_000_000 else { return }
             let format = UIGraphicsImageRendererFormat()
             format.scale = scale
-            format.opaque = true
+            format.opaque = !paperOnly
             result = UIGraphicsImageRenderer(size: size, format: format).image { context in
-                UIColor.white.setFill()
-                context.fill(CGRect(origin: .zero, size: size))
+                if !paperOnly {
+                    UIColor.white.setFill()
+                    context.fill(CGRect(origin: .zero, size: size))
+                }
                 context.cgContext.translateBy(x: 0, y: size.height)
                 context.cgContext.scaleBy(x: 1, y: -1)
                 draw(context.cgContext)
             }
         }
         return result
+    }
+}
+
+extension ReceiptImageExporter {
+    /// The paper without its background, and how far down it reaches.
+    static func paper(data: ReceiptData, scale: CGFloat, accent: Color) -> (image: UIImage, end: CGFloat)? {
+        guard let image = image(data: data, scale: scale, accent: accent, paperOnly: true), let drawing = image.cgImage,
+              // One value for each row: whether anything is drawn there.
+              let rows = CGContext(data: nil, width: 1, height: drawing.height, bitsPerComponent: 8, bytesPerRow: 1,
+                                   space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return nil }
+        rows.draw(drawing, in: CGRect(x: 0, y: 0, width: 1, height: drawing.height))
+        guard let filled = rows.data?.assumingMemoryBound(to: UInt8.self),
+              let last = (0..<drawing.height).last(where: { filled[$0] > 0 }) else { return nil }
+        return (image, CGFloat(last + 1) / scale)
     }
 }
 
@@ -299,6 +356,9 @@ private struct ShareReceipt: Identifiable {
 struct ReceiptView: View {
     let data: ReceiptData
     var accent: Color = Color(red: 0, green: 0.78, blue: 0.7)
+    var paperOnly = false
+
+    static let topMargin: CGFloat = 26
 
     private let ink = Color(white: 0.11)
     private let muted = Color(white: 0.45)
@@ -322,20 +382,23 @@ struct ReceiptView: View {
             .background {
                 ShareReceiptPaper()
                     .fill(Color.white)
-                    .shadow(color: .black.opacity(0.08), radius: 14, y: 6)
+                    .shadow(color: .black.opacity(paperOnly ? 0 : 0.08), radius: 14, y: 6)
             }
 
             footer
                 .padding(.top, 16)
+                .opacity(paperOnly ? 0 : 1)
         }
         .padding(.horizontal, 18)
-        .padding(.vertical, 26)
+        .padding(.vertical, Self.topMargin)
         .frame(width: 375)
-        .background(
-            LinearGradient(colors: [accent.opacity(0.22), accent.opacity(0.07)],
-                           startPoint: .top, endPoint: .bottom)
-        )
-        .background(Color.white)
+        .background {
+            if !paperOnly {
+                LinearGradient(colors: [accent.opacity(0.22), accent.opacity(0.07)],
+                               startPoint: .top, endPoint: .bottom)
+                    .background(Color.white)
+            }
+        }
         .foregroundStyle(ink)
     }
 

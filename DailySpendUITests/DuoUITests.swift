@@ -474,6 +474,64 @@ final class DuoUITests: XCTestCase {
         picture("66 Scan dismissed")
     }
 
+    @MainActor
+    func testSharingPrintsTheReceipt() throws {
+        try open(tab: "Split Bill", ["-ui-test-receipt"])
+        app.buttons["By Item"].firstMatch.tap()
+        app.buttons["scan-receipt"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["split-row-total"].waitForExistence(timeout: patience))
+        app.buttons["split-row-total"].tap()
+        app.buttons["Share split receipt"].tap()
+        let receipt = app.descendants(matching: .any)["printed-receipt"].firstMatch
+        XCTAssertTrue(receipt.waitForExistence(timeout: patience))
+        XCTAssertLessThan(receipt.frame.midX, app.windows.firstMatch.frame.midX)
+        let close = app.buttons["header.closeButton"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: patience), "iOS's share sheet")
+        picture("67 Sharing the receipt")
+        close.tap()
+        XCTAssertTrue(receipt.waitForNonExistence(timeout: patience), "The bill is back")
+        XCTAssertTrue(app.buttons["split-row-total"].isHittable)
+    }
+
+    @MainActor
+    func testSplitBillInOtherLanguagesSizesAndGroups() throws {
+        try open(tab: "分账", isChinese: true, ["-ui-test-receipt"])
+        app.buttons["按项分账"].firstMatch.tap()
+        app.buttons["scan-receipt"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["split-row-scan"].waitForExistence(timeout: patience))
+        assertNothingOnTheFold("Chinese")
+        picture("80 Chinese, scanned")
+        app.buttons["split-next"].tap()
+        picture("81 Chinese, an item")
+        app.buttons["split-row-total"].tap()
+        picture("82 Chinese, total")
+        app.terminate()
+
+        try open(tab: "Split Bill", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL", "-ui-test-receipt"])
+        app.buttons["scan-receipt"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["receipt-ai-disclaimer"].waitForExistence(timeout: patience))
+        picture("83 Larger text, Quick Split")
+        app.buttons["By Item"].firstMatch.tap()
+        app.buttons["scan-receipt"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["split-row-scan"].waitForExistence(timeout: patience))
+        app.buttons["split-next"].tap()
+        assertNothingOnTheFold("Larger text")
+        picture("84 Larger text, an item")
+        app.terminate()
+
+        XCUIDevice.shared.appearance = .dark
+        defer { XCUIDevice.shared.appearance = .light }
+        try open(tab: "Split Bill", ["-ui-test-receipt"])
+        app.buttons["By Item"].firstMatch.tap()
+        ["Alexandra Montgomery-Smith", "Sam", "Kim", "Lee", "Noor", "Ada", "Tom"].forEach(addPerson)
+        app.buttons["scan-receipt"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["split-next"].waitForExistence(timeout: patience))
+        app.buttons["split-next"].tap()
+        picture("85 Dark, eight people")
+        app.buttons["split-row-total"].tap()
+        picture("86 Dark, total")
+    }
+
     // MARK: - Split Bill on a table
 
     /// The phone stands like a small laptop: upright, and partly open.
