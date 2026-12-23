@@ -86,16 +86,23 @@ extension Date {
 /// stays the same sheet when the phone folds.
 struct SecondPagePresentation: ViewModifier {
     @Environment(\.devicePosture) private var posture
+    @Environment(\.deviceFold) private var fold
     /// iOS doesn't move an open form while the phone turns, so it is asked again
     /// once the turn is over.
     @State private var turns = 0
+
+    /// The second page with the column of buttons beside it, less the space
+    /// iOS keeps around a sheet. Both pages are as wide as the fold is far in.
+    static func size(beside fold: DeviceFold) -> CGSize {
+        CGSize(width: fold.middle - 16, height: fold.frame.height - 16)
+    }
 
     func body(content: Content) -> some View {
         #if compiler(>=6.4)
         if DuoFeatures.twoPages, #available(iOS 27.1, *) {
             let isPage = posture == .openFlat
             content
-                .presentationSizing(SecondPageSizing(isPage: isPage, turns: turns))
+                .presentationSizing(SecondPageSizing(page: isPage ? fold.map(Self.size(beside:)) : nil, turns: turns))
                 .presentationPlacement(isPage ? .trailing : .automatic)
                 .presentationDetents([.large])
                 .presentationBackgroundInteraction(isPage ? .enabled(upThrough: .large) : .disabled)
@@ -112,15 +119,15 @@ struct SecondPagePresentation: ViewModifier {
     }
 }
 
-/// As wide as the second page and the column of buttons beside it. The form
-/// inside still gives way to that column and to the keyboard.
+/// A page, or what iOS thinks best. The form inside still gives way to the
+/// column of buttons and to the keyboard.
 @available(iOS 18.0, *)
 private struct SecondPageSizing: PresentationSizing {
-    let isPage: Bool
+    let page: CGSize?
     let turns: Int
 
     func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize {
-        isPage ? ProposedViewSize(width: 459, height: 640) : AutomaticPresentationSizing.automatic.proposedSize(for: root, context: context)
+        page.map(ProposedViewSize.init) ?? AutomaticPresentationSizing.automatic.proposedSize(for: root, context: context)
     }
 }
 
