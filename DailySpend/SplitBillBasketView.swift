@@ -36,6 +36,12 @@ struct SplitBillBasketView: View {
     @State private var newItemName = ""
     @State private var newItemPrice: Double?
     @FocusState private var focusedField: SplitBasketFocusField?
+    /// iOS puts the keyboard away when the phone folds. That is not moving on,
+    /// so the item being typed stays in its row.
+    @State private var typing = FoldedWhileTyping()
+    @State private var typedNumbers = TypedNumbers()
+    @Environment(\.isDuo) private var isDuo
+    @State private var addedByLeaving: (id: UUID, name: String, price: Double)?
 
 
     private enum PersonEditor: Identifiable {
@@ -83,6 +89,7 @@ struct SplitBillBasketView: View {
         .scrollDismissesKeyboard(.interactively)
         .background(Color(uiColor: .systemGroupedBackground))
         .receiptScanning(scanner, themeColor: themeColor, progress: .secondPage)
+        .receiptDropTarget(scanner, themeColor: themeColor, isEnabled: draftAwaitingChoice == nil && !isPreparingShare)
         .modifier(ScannedItemsQuestion(draft: $draftAwaitingChoice, isAsked: posture == .compact, onChoose: apply))
         .alert(personEditorTitle, isPresented: Binding(get: { personEditor != nil }, set: { if !$0 { personEditor = nil } })) {
             TextField(L10n.isZh ? "名字" : "Name", text: $personNameDraft)
@@ -113,8 +120,27 @@ struct SplitBillBasketView: View {
         .onChange(of: focusedField) { oldField, newField in
             let wasEditingItem = oldField == .itemName || oldField == .itemPrice
             let isEditingItem = newField == .itemName || newField == .itemPrice
-            if wasEditingItem && !isEditingItem { commitPendingItem() }
+            if isEditingItem {
+                typing.stopped = nil
+                addedByLeaving = nil
+            } else if wasEditingItem {
+                typing.stopped = Date()
+                guard typing.moment == nil, let price = newItemPrice else { return }
+                let name = newItemName
+                if commitPendingItem(), let item = session.items.last { addedByLeaving = (item.id, name, price) }
+            }
         }
+        .onChange(of: posture) { _, _ in
+            typing.folded = Date()
+            typedNumbers.folded = Date()
+            if typing.moment != nil, let item = addedByLeaving {
+                session.removeItem(id: item.id)
+                (newItemName, newItemPrice) = (item.name, item.price)
+                addedByLeaving = nil
+            }
+        }
+        .modifier(TypingThroughFolding(field: focusedField) { focusedField = $0 })
+        .environment(\.typedNumbers, isDuo ? typedNumbers : nil)
         .onReceive(session.objectWillChange) { _ in
             DispatchQueue.main.async { updateReceipt() }
         }
@@ -389,7 +415,7 @@ struct SplitAddItemRow: View {
 
             HStack(spacing: 2) {
                 Text(L10n.currencySymbol).font(.caption).foregroundStyle(.secondary)
-                NumberField("0", value: $price)
+                NumberField("0", value: $price, keptAs: "item price")
                     .keyboardType(.decimalPad)
                     .focused(focusedField, equals: .itemPrice)
                     .frame(width: 64)
@@ -428,7 +454,7 @@ struct SplitTotalsCard: View {
                 Spacer()
                 HStack(spacing: 4) {
                     Text(L10n.currencySymbol).foregroundStyle(.secondary)
-                    NumberField("0", value: $session.taxAmount)
+                    NumberField("0", value: $session.taxAmount, keptAs: "tax")
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
                         .focused(focusedField, equals: .tax)
@@ -519,6 +545,9 @@ struct SplitPeopleTotals: View {
                 },
                 onRecord: { onRecord(person) }
             )
+            .draggableReceipt(cornerRadius: 16, themeColor: themeColor) {
+                session.isReadyToSettle ? session.makeReceiptData(for: person) : nil
+            }
         }
     }
 }

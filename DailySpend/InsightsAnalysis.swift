@@ -376,7 +376,7 @@ struct CategoryRankingRow: View {
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(item.total.formatted(.currency(code: L10n.currencyCode))).roundedNumFont(size: 16, weight: .semibold).foregroundStyle(.primary)
-                    if isSelected { Text("\(transactions.count) transactions").font(.caption2).foregroundStyle(.secondary) }
+                    if isSelected { Text(L10n.isZh ? "\(transactions.count) 笔" : "\(transactions.count) \(transactions.count == 1 ? "transaction" : "transactions")").font(.caption2).foregroundStyle(.secondary) }
                 }
             }
             .padding(16).contentShape(Rectangle()).onTapGesture { onTap() }

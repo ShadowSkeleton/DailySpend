@@ -247,7 +247,7 @@ struct SplitBillView: View {
                         showNewSplitConfirmation = true
                     }
                 }
-                .modifier(SecondPagePresentation())
+                .modifier(SecondPagePresentation(isForm: false))
             }
             // Clear Data Confirmation
             .alert(L10n.isZh ? "开始新的一单？" : "Start a New Split?", isPresented: $showNewSplitConfirmation) {

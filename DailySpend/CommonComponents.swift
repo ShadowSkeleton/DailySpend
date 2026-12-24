@@ -67,6 +67,13 @@ struct CategoryButton: View {
     let item: (name: String, icon: String, color: Color)
     let isSelected: Bool
     let action: () -> Void
+    @Environment(\.devicePosture) private var posture
+    @Environment(\.outerScreen) private var outerScreen
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// "Entertainment" is a little too long beside iPhone Duo's column of
+    /// buttons, and broke into two lines. Large text still takes two.
+    private var isNarrow: Bool { (posture != .compact || outerScreen != nil) && typeSize < .xxLarge }
     
     var body: some View {
         Button(action: { action(); UISelectionFeedbackGenerator().selectionChanged() }) {
@@ -76,6 +83,8 @@ struct CategoryButton: View {
                     Image(systemName: item.icon).font(.title2).fontWeight(.semibold).foregroundStyle(isSelected ? .white : .gray)
                 }
                 Text(L10n.categoryName(item.name)).font(.caption).fontWeight(.medium).foregroundStyle(isSelected ? item.color : .secondary)
+                    .lineLimit(isNarrow ? 1 : nil)
+                    .minimumScaleFactor(isNarrow ? 0.8 : 1)
             }
         }
         .buttonStyle(.plain)
@@ -85,6 +94,23 @@ struct CategoryButton: View {
 }
 
 // MARK: - Number Field
+
+/// What was typed in fields that are made again when an iPhone Duo folds.
+final class TypedNumbers {
+    var texts: [String: String] = [:]
+    var folded: Date?
+
+    /// The text to go on with, right after folding. Any other time a field
+    /// shows its number the usual way.
+    func text(for field: String, value: Double?, now: Date = Date()) -> String? {
+        guard let folded, now.timeIntervalSince(folded) < 4, let value, let typed = texts[field], NumberField.number(from: typed) == value else { return nil }
+        return typed
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var typedNumbers: TypedNumbers?
+}
 
 /// A text field for a number.
 ///
@@ -106,12 +132,20 @@ struct NumberField: View {
     /// The text the field last handed over, or showed when editing began.
     @State private var lastTyped = ""
     @FocusState private var isFocused: Bool
+    @Environment(\.outerScreen) private var outerScreen
+    /// Its name in `typedNumbers`, for a field that folding makes again.
+    private let keptAs: String?
+    @Environment(\.typedNumbers) private var typedNumbers
+    /// The text as it was typed when the phone folded and the keyboard went.
+    @State private var unfinished = ""
+    @State private var typing = FoldedWhileTyping()
 
-    init(_ placeholder: String, value: Binding<Double?>, minimumFractionDigits: Int = 0, font: ((String) -> Font)? = nil) {
+    init(_ placeholder: String, value: Binding<Double?>, minimumFractionDigits: Int = 0, keptAs: String? = nil, font: ((String) -> Font)? = nil) {
         self.placeholder = placeholder
         _value = value
         self.minimumFractionDigits = minimumFractionDigits
         emptyValue = nil
+        self.keptAs = keptAs
         self.font = font
     }
 
@@ -122,6 +156,7 @@ struct NumberField: View {
         _value = Binding(get: { value.wrappedValue }, set: { value.wrappedValue = $0 ?? 0 })
         minimumFractionDigits = 0
         emptyValue = 0
+        keptAs = nil
         font = nil
     }
 
@@ -136,6 +171,7 @@ struct NumberField: View {
             lastTyped = newText
             guard newText != text else { return }
             text = newText
+            if let keptAs { typedNumbers?.texts[keptAs] = newText }
             let isEmpty = newText.allSatisfy(\.isWhitespace)
             guard let number = isEmpty ? emptyValue : Self.number(from: newText) else {
                 if emptyValue == nil { value = nil }
@@ -159,13 +195,21 @@ struct NumberField: View {
             }
             .onChange(of: isFocused) { _, focused in
                 if focused {
+                    // After folding, typing goes on where it stopped: "12" and
+                    // not "12.00", or a 5 would come after the cents.
+                    if let moment = typing.moment, Date().timeIntervalSince(moment) < 3, Self.number(from: unfinished) == value { text = unfinished }
+                    typing = FoldedWhileTyping()
+                    if let keptAs, let typed = typedNumbers?.text(for: keptAs, value: value) { text = typed }
                     lastTyped = text
                 } else {
+                    unfinished = text
+                    typing.stopped = Date()
                     // "12.345" becomes the 12.35 that is shown, so it can be saved.
                     if let typed = value { value = Money(typed).amount }
                     text = shown(value)
                 }
             }
+            .onChange(of: outerScreen == nil) { _, _ in typing.folded = Date() }
     }
 
     private func shown(_ number: Double?) -> String {

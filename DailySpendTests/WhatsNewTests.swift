@@ -88,6 +88,76 @@ final class WhatsNewTests: XCTestCase {
         XCTAssertEqual(WhatsNew.pages(for: .replay), [.scan, .split, .quickAdd, .siri, .insights])
     }
 
+    // MARK: iPhone Duo, since 2.1
+
+    private func tour(isDuo: Bool, expenses: Int = 0, defaults: UserDefaults) -> WhatsNew.Kind? {
+        WhatsNew.tour(isDuo: isDuo, expenseCount: expenses, defaults: defaults, arguments: [], isTesting: false)
+    }
+
+    func testWhoeverSawTheTourSeesNothingNewOnOtherPhones() {
+        WhatsNew.markSeen(defaults: defaults)
+        XCTAssertNil(tour(isDuo: false, expenses: 12, defaults: defaults))
+    }
+
+    func testWhoeverSawTheTourGetsTheDuoPageOnce() {
+        WhatsNew.markSeen(defaults: defaults)
+        XCTAssertEqual(tour(isDuo: true, expenses: 12, defaults: defaults), .duo)
+        XCTAssertEqual(WhatsNew.pages(for: .duo, isDuo: true), [.duo])
+        WhatsNew.markSeen(isDuo: true, defaults: defaults)
+        XCTAssertNil(tour(isDuo: true, expenses: 12, defaults: defaults))
+    }
+
+    func testComingFrom1Point0StillStartsWithTheBackup() {
+        defaults.set(false, forKey: DailySpendApp.cloudKitStoreFallbackKey)
+        WhatsNew.recordEarlierUse(defaults: defaults, widgetDefaults: widgetDefaults)
+        for isDuo in [false, true] {
+            let kind = tour(isDuo: isDuo, expenses: 128, defaults: defaults)
+            XCTAssertEqual(kind, .upgrade(expenseCount: 128))
+            XCTAssertEqual(WhatsNew.pages(for: .upgrade(expenseCount: 128), isDuo: isDuo).first, .backup)
+            XCTAssertEqual(WhatsNew.pages(for: .upgrade(expenseCount: 128), isDuo: isDuo).contains(.duo), isDuo)
+        }
+        // Its last page was about iPhone Duo, so that is done as well.
+        WhatsNew.markSeen(isDuo: true, defaults: defaults)
+        XCTAssertNil(tour(isDuo: true, expenses: 128, defaults: defaults))
+    }
+
+    func testANewPersonGetsTheWelcomeOnAnyPhone() {
+        WhatsNew.recordEarlierUse(defaults: defaults, widgetDefaults: widgetDefaults)
+        for isDuo in [false, true] {
+            XCTAssertEqual(tour(isDuo: isDuo, defaults: defaults), .welcome)
+            XCTAssertEqual(WhatsNew.pages(for: .welcome, isDuo: isDuo).last, isDuo ? .duo : .insights)
+        }
+    }
+
+    /// Someone who moves to an iPhone Duo later finds out then.
+    func testTheDuoPageWaitsForAnIPhoneDuo() {
+        WhatsNew.markSeen(isDuo: false, defaults: defaults)
+        XCTAssertNil(tour(isDuo: false, defaults: defaults))
+        XCTAssertEqual(tour(isDuo: true, defaults: defaults), .duo)
+    }
+
+    func testAutomatedRunsNeverGetTheDuoPageByThemselves() {
+        WhatsNew.markSeen(defaults: defaults)
+        XCTAssertNil(WhatsNew.tour(isDuo: true, expenseCount: 1, defaults: defaults, arguments: [], isTesting: true))
+    }
+
+    // MARK: App Lock
+
+    func testAppLockAsksByItselfOnlyUntilSomeoneSaysNo() {
+        var prompt = AppLockPrompt()
+        XCTAssertTrue(prompt.asksByItself, "At launch")
+        prompt.ended(success: false)
+        XCTAssertFalse(prompt.asksByItself, "Closing the sheet must not bring it back")
+        prompt.appLeft()
+        XCTAssertTrue(prompt.asksByItself, "Coming back from another app")
+        prompt.ended(success: false)
+        prompt.ended(success: true)
+        XCTAssertTrue(prompt.asksByItself, "After Unlock, the next lock asks again")
+        prompt.appLeft()
+        prompt.ended(success: false, isInterrupted: true)
+        XCTAssertTrue(prompt.asksByItself, "Leaving while Face ID asks is no answer")
+    }
+
     /// The tour's backup is the same file Settings saves.
     func testTourBackupMatchesTheSettingsFormat() throws {
         let container = try ModelContainer(
@@ -110,5 +180,13 @@ final class WhatsNewTests: XCTestCase {
 
         let encrypted = try SecureBackupCodec.encrypt(data, passphrase: "correct horse battery")
         XCTAssertEqual(try SecureBackupCodec.decrypt(encrypted, passphrase: "correct horse battery"), data)
+    }
+
+    /// Files can't save two backups with one name, and never says so.
+    func testEveryBackupHasANameOfItsOwn() {
+        let first = Date(timeIntervalSince1970: 1_798_000_000)
+        let names = [0, 1, 59].map { JSONBackupDocument.filename(prefix: "DailySpend_Before_Restore", date: first.addingTimeInterval($0)) }
+        XCTAssertEqual(Set(names).count, 3)
+        XCTAssertNotNil(names[0].range(of: #"^DailySpend_Before_Restore_\d{4}-\d\d-\d\d_\d{6}$"#, options: .regularExpression), names[0])
     }
 }

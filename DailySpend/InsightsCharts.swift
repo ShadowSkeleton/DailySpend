@@ -239,6 +239,7 @@ struct CategoryRing: View {
     /// On a page of its own: as large as the page allows, its text made to
     /// fit inside, and a grey ring where nothing was spent yet.
     var fillsPage = false
+    @Environment(DuoOpeningMotion.self) private var motion: DuoOpeningMotion?
 
     var totalAmount: Double { expenses.reduce(0) { $0 + $1.normalizedAmount } }
 
@@ -276,56 +277,60 @@ struct CategoryRing: View {
                         .frame(width: side * 0.9, height: side * 0.9)
                         .accessibilityHidden(true)
                 }
-                Chart(categoryStats, id: \.name) { item in
-                    let isSelected = selectedCategoryName == item.name
-                    SectorMark(
-                        angle: .value("Amount", item.total),
-                        innerRadius: .ratio(0.62),
-                        outerRadius: isSelected ? .ratio(1.0) : .ratio(0.9),
-                        angularInset: 2
-                    )
-                    .cornerRadius(8)
-                    .foregroundStyle(item.color)
-                    .shadow(radius: isSelected ? 4 : 0)
-                    .opacity(selectedCategoryName == nil || isSelected ? 1.0 : 0.5)
-                }
-                .chartLegend(.hidden)
-                .chartOverlay { proxy in
-                    GeometryReader { geo in
-                        Color.clear
-                            .contentShape(Circle())
-                            .onTapGesture { location in
-                                let center = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
-                                let vector = CGVector(dx: location.x - center.x, dy: location.y - center.y)
-                                var angle = atan2(vector.dy, vector.dx) + .pi / 2
-                                if angle < 0 { angle += 2 * .pi }
-                                let angleValue = (angle / (2 * .pi)) * totalAmount
-
-                                if let category = findSelectedCategory(value: angleValue) {
-                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) {
-                                        if selectedCategoryName == category {
-                                            selectedCategoryName = nil
-                                        } else {
-                                            selectedCategoryName = category
-                                        }
-                                    }
-                                    UISelectionFeedbackGenerator().selectionChanged()
-                                }
-                            }
+                if fillsPage, let motion, motion.isPlaying, !expenses.isEmpty {
+                    OpeningRing(parts: categoryStats, selected: selectedCategoryName, progress: motion.progress)
+                } else {
+                    Chart(categoryStats, id: \.name) { item in
+                        let isSelected = selectedCategoryName == item.name
+                        SectorMark(
+                            angle: .value("Amount", item.total),
+                            innerRadius: .ratio(0.62),
+                            outerRadius: isSelected ? .ratio(1.0) : .ratio(0.9),
+                            angularInset: 2
+                        )
+                        .cornerRadius(8)
+                        .foregroundStyle(item.color)
+                        .shadow(radius: isSelected ? 4 : 0)
+                        .opacity(selectedCategoryName == nil || isSelected ? 1.0 : 0.5)
                     }
+                    .chartLegend(.hidden)
+                    .chartOverlay { proxy in
+                        GeometryReader { geo in
+                            Color.clear
+                                .contentShape(Circle())
+                                .onTapGesture { location in
+                                    let center = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
+                                    let vector = CGVector(dx: location.x - center.x, dy: location.y - center.y)
+                                    var angle = atan2(vector.dy, vector.dx) + .pi / 2
+                                    if angle < 0 { angle += 2 * .pi }
+                                    let angleValue = (angle / (2 * .pi)) * totalAmount
+
+                                    if let category = findSelectedCategory(value: angleValue) {
+                                        withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) {
+                                            if selectedCategoryName == category {
+                                                selectedCategoryName = nil
+                                            } else {
+                                                selectedCategoryName = category
+                                            }
+                                        }
+                                        UISelectionFeedbackGenerator().selectionChanged()
+                                    }
+                                }
+                        }
+                    }
+                    .accessibilityLabel(selectedCategoryName.flatMap { selectedName in
+                        categoryStats.first(where: { $0.name == selectedName })
+                    }.map { item in
+                        L10n.isZh
+                            ? "消费构成，已选择\(item.displayName)，\(item.total.formatted(.currency(code: L10n.currencyCode)))"
+                            : "Spending breakdown, selected \(item.displayName), \(item.total.formatted(.currency(code: L10n.currencyCode)))"
+                    } ?? (L10n.isZh
+                        ? "消费构成，总计\(totalAmount.formatted(.currency(code: L10n.currencyCode)))"
+                        : "Spending breakdown, total \(totalAmount.formatted(.currency(code: L10n.currencyCode)))"))
+                    .accessibilityHint(L10n.isZh
+                        ? "轻点图表中的分类以查看金额。"
+                        : "Tap a category in the chart to view its amount.")
                 }
-                .accessibilityLabel(selectedCategoryName.flatMap { selectedName in
-                    categoryStats.first(where: { $0.name == selectedName })
-                }.map { item in
-                    L10n.isZh
-                        ? "消费构成，已选择\(item.displayName)，\(item.total.formatted(.currency(code: L10n.currencyCode)))"
-                        : "Spending breakdown, selected \(item.displayName), \(item.total.formatted(.currency(code: L10n.currencyCode)))"
-                } ?? (L10n.isZh
-                    ? "消费构成，总计\(totalAmount.formatted(.currency(code: L10n.currencyCode)))"
-                    : "Spending breakdown, total \(totalAmount.formatted(.currency(code: L10n.currencyCode)))"))
-                .accessibilityHint(L10n.isZh
-                    ? "轻点图表中的分类以查看金额。"
-                    : "Tap a category in the chart to view its amount.")
 
                 VStack(spacing: 4) {
                     if let selectedName = selectedCategoryName,

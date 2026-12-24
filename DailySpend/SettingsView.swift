@@ -8,6 +8,8 @@ import LocalAuthentication
 // MARK: - Settings View
 struct SettingsView: View {
     var themeColor: Color
+    @Binding var path: [SettingsLink]
+    @Environment(\.devicePosture) private var posture
     
     // 全局设置
     @AppStorage("isBudgetEnabled") private var isBudgetEnabled = false
@@ -100,240 +102,267 @@ struct SettingsView: View {
         return base + safetyNote + legacyNote
     }
     
-    var body: some View {
-        Form {
-            // MARK: - iCloud Section
-            Section {
-                HStack(spacing: 16) {
-                    ZStack {
-                        Circle()
-                            .fill(
-                                LinearGradient(
-                                    colors: iCloudIconColor == .blue ? [.blue, .cyan] : [Color.gray.opacity(0.3), Color.gray.opacity(0.1)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
+    /// The first page of two.
+    @ViewBuilder
+    private var budgetSections: some View {
+        // MARK: - iCloud Section
+        Section {
+            HStack(spacing: 16) {
+                ZStack {
+                    Circle()
+                        .fill(
+                            LinearGradient(
+                                colors: iCloudIconColor == .blue ? [.blue, .cyan] : [Color.gray.opacity(0.3), Color.gray.opacity(0.1)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
                             )
-                            .frame(width: 48, height: 48)
+                        )
+                        .frame(width: 48, height: 48)
                         
-                        Image(systemName: "icloud.fill")
-                            .font(.title3)
-                            .foregroundStyle(.white)
-                            .shadow(radius: 2)
-                    }
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(L10n.isZh ? "iCloud 同步" : "iCloud Sync")
-                            .font(.headline)
-                            .foregroundStyle(.primary)
-                        
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(iCloudIconColor)
-                                .frame(width: 8, height: 8)
-                            Text(iCloudStatusText)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    
-                    Spacer()
-
-                    Button(action: checkiCloudStatus) {
-                        Image(systemName: "arrow.clockwise")
-                            .foregroundStyle(themeColor)
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityIdentifier("refresh-icloud-status")
-                    .accessibilityLabel(L10n.isZh ? "刷新 iCloud 状态" : "Refresh iCloud status")
-                    .accessibilityHint(L10n.isZh ? "检查此设备是否可访问私有 iCloud 数据库" : "Checks whether this device can access its private iCloud database.")
-
-                }
-                .padding(.vertical, 6)
-            }
-            .listRowBackground(Color(uiColor: .secondarySystemGroupedBackground))
-            
-            // MARK: - Budget Section
-            Section(header: Text(L10n.budget)) {
-                Toggle(L10n.budgetEnable, isOn: $isBudgetEnabled)
-                    .tint(themeColor)
-                    .onChange(of: isBudgetEnabled) { _, enabled in
-                        if !enabled { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["dailyBudget"]) }
-                    }
-                
-                if isBudgetEnabled {
-                    HStack {
-                        Text(L10n.budgetAmount)
-                        Spacer()
-                        Text(L10n.currencySymbol).foregroundStyle(.secondary)
-                        NumberField("0", value: $budgetAmount)
-                            .keyboardType(.decimalPad)
-                            .accessibilityLabel(L10n.budgetAmount)
-                            .accessibilityIdentifier("budget-amount")
-                            .focused($isInputFocused)
-                            .multilineTextAlignment(.trailing)
-                            .foregroundStyle(themeColor)
-                            .bold()
-                    }
-                    
-                    if budgetAmount == 0 {
-                        Text(L10n.budgetRequired).font(.caption).foregroundStyle(.red)
-                    }
-                    
-                    HStack {
-                        Text(L10n.alertThreshold)
-                        Spacer()
-                        Text(L10n.currencySymbol).foregroundStyle(.secondary)
-                        NumberField("0", value: $alertThreshold)
-                            .keyboardType(.decimalPad)
-                            .accessibilityLabel(L10n.alertThreshold)
-                            .accessibilityIdentifier("alert-threshold")
-                            .focused($isInputFocused)
-                            .multilineTextAlignment(.trailing)
-                            .foregroundStyle(.orange)
-                    }
-                    
-                    Button {
-                        isInputFocused = false
-                        showCategoryBudgetSheet = true
-                    } label: {
-                        HStack {
-                            Text(L10n.isZh ? "分类预算 (可选)" : "Category Limits (Optional)")
-                                .foregroundStyle(Color.primary)
-                            Spacer()
-                            if !categoryBudgets.isEmpty {
-                                Text(L10n.isZh ? "已设置 \(categoryBudgets.count) 项" : "\(categoryBudgets.count) set").foregroundStyle(.secondary).font(.caption)
-                            }
-                            Image(systemName: "chevron.right").font(.caption).fontWeight(.bold).foregroundStyle(Color(uiColor: .tertiaryLabel))
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    
-                    Toggle(L10n.dailyNotification, isOn: $dailyNotify)
-                        .tint(themeColor)
-                        .onChange(of: dailyNotify) { _, isEnabled in
-                            if isEnabled { NotificationManager.shared.requestPermission() }
-                        }
-                    if dailyNotify {
-                        DatePicker(L10n.notificationTime, selection: $timeDate, displayedComponents: .hourAndMinute)
-                            .onChange(of: timeDate) { _, newValue in notifyTime = newValue.timeIntervalSince1970 }
-                    }
-                }
-            }
-            
-            // MARK: - Privacy
-            Section(header: Text(L10n.isZh ? "隐私" : "Privacy")) {
-                Toggle(L10n.isZh ? "打开时要求设备认证" : "Require Device Authentication", isOn: appLockBinding)
-                    .tint(themeColor)
-                    .accessibilityHint(L10n.isZh
-                        ? "重新打开 DailySpend 时要求 Face ID、Touch ID 或设备密码。"
-                        : "Requires Face ID, Touch ID, or your device passcode when DailySpend reopens.")
-
-                Text(L10n.isZh
-                    ? "开启后，DailySpend 在重新打开时会锁定，且小组件不再显示金额。iOS 可能需要一些时间更新已显示的小组件；如需立即隐藏，请移除小组件。"
-                    : "When enabled, DailySpend locks when reopened and widgets hide amounts. iOS may take time to refresh an existing widget; remove it if you need to hide it immediately.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            // MARK: - Data Management
-            Section(header: Text(L10n.dataManagement)) {
-                Button(action: requestEncryptedBackup) {
-                    Label(L10n.isZh ? "创建加密备份" : "Create Encrypted Backup", systemImage: "lock.doc")
-                        .foregroundStyle(themeColor)
-                }
-                .disabled(isPreparingBackup)
-                .accessibilityIdentifier("create-json-backup")
-                .accessibilityHint(L10n.isZh ? "创建可保存到文件的完整 JSON 备份" : "Creates a complete JSON backup that you can save to Files.")
-                
-                Button(action: presentFileImporter) {
-                    Label(L10n.restoreData, systemImage: "square.and.arrow.down")
-                        .foregroundStyle(.orange)
-                }
-                .disabled(isPreparingRestore)
-                .accessibilityIdentifier("restore-json-backup")
-                .accessibilityHint(L10n.isZh ? "选择先前保存的 JSON 备份" : "Select a previously saved JSON backup.")
-
-                Text(L10n.isZh
-                    ? "新备份使用您的密码加密。密码不会被保存或恢复；替换恢复前会要求先保存一份当前数据。"
-                    : "New backups are encrypted with your password. DailySpend never stores or recovers it; replacement restore first requires saving your current data.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            
-            // MARK: - Receipt Scanning
-            Section {
-                HStack(spacing: 12) {
-                    Image(systemName: "sparkles")
+                    Image(systemName: "icloud.fill")
                         .font(.title3)
-                        .foregroundStyle(receiptStatus.canReadItems ? themeColor : .secondary)
-                        .frame(width: 28)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L10n.isZh ? "Apple 智能读取收据" : "Apple Intelligence Receipts")
-                        Text(receiptStatus.title)
+                        .foregroundStyle(.white)
+                        .shadow(radius: 2)
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.isZh ? "iCloud 同步" : "iCloud Sync")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                        
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(iCloudIconColor)
+                            .frame(width: 8, height: 8)
+                        Text(iCloudStatusText)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("receipt-intelligence-status")
-            } header: {
-                Text(L10n.isZh ? "收据扫描" : "Receipt Scanning")
-            } footer: {
-                Text(L10n.isZh
-                     ? "收据在此设备上读取，图片不会被保存或发送到任何地方。没有 Apple 智能的设备仍可识别收据总额。"
-                     : "Receipts are read on this device. Images are never saved or sent anywhere. Devices without Apple Intelligence still read the total.")
+                    
+                Spacer()
+
+                Button(action: checkiCloudStatus) {
+                    Image(systemName: "arrow.clockwise")
+                        .foregroundStyle(themeColor)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("refresh-icloud-status")
+                .accessibilityLabel(L10n.isZh ? "刷新 iCloud 状态" : "Refresh iCloud status")
+                .accessibilityHint(L10n.isZh ? "检查此设备是否可访问私有 iCloud 数据库" : "Checks whether this device can access its private iCloud database.")
+
             }
-
-            // MARK: - About
-            Section {
-                Button { showWhatsNew = true } label: {
-                    Label {
-                        Text(L10n.isZh ? "DailySpend 2.0 新功能" : "What’s New in DailySpend 2.0")
-                            .foregroundStyle(.primary)
-                    } icon: {
-                        Image(systemName: "sparkles")
-                            .foregroundStyle(themeColor)
-                    }
+            .padding(.vertical, 6)
+        }
+        .listRowBackground(Color(uiColor: .secondarySystemGroupedBackground))
+            
+        // MARK: - Budget Section
+        Section(header: Text(L10n.budget)) {
+            Toggle(L10n.budgetEnable, isOn: $isBudgetEnabled)
+                .tint(themeColor)
+                .onChange(of: isBudgetEnabled) { _, enabled in
+                    if !enabled { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["dailyBudget"]) }
                 }
-                .accessibilityIdentifier("whats-new-replay")
-
-                NavigationLink {
-                    AboutView(themeColor: themeColor)
+                
+            if isBudgetEnabled {
+                HStack {
+                    Text(L10n.budgetAmount)
+                    Spacer()
+                    Text(L10n.currencySymbol).foregroundStyle(.secondary)
+                    NumberField("0", value: $budgetAmount)
+                        .keyboardType(.decimalPad)
+                        .accessibilityLabel(L10n.budgetAmount)
+                        .accessibilityIdentifier("budget-amount")
+                        .focused($isInputFocused)
+                        .multilineTextAlignment(.trailing)
+                        .foregroundStyle(themeColor)
+                        .bold()
+                }
+                    
+                if budgetAmount == 0 {
+                    Text(L10n.budgetRequired).font(.caption).foregroundStyle(.red)
+                }
+                    
+                HStack {
+                    Text(L10n.alertThreshold)
+                    Spacer()
+                    Text(L10n.currencySymbol).foregroundStyle(.secondary)
+                    NumberField("0", value: $alertThreshold)
+                        .keyboardType(.decimalPad)
+                        .accessibilityLabel(L10n.alertThreshold)
+                        .accessibilityIdentifier("alert-threshold")
+                        .focused($isInputFocused)
+                        .multilineTextAlignment(.trailing)
+                        .foregroundStyle(.orange)
+                }
+                    
+                Button {
+                    isInputFocused = false
+                    showCategoryBudgetSheet = true
                 } label: {
-                    Label {
-                        Text(L10n.isZh ? "关于 DailySpend" : "About DailySpend")
-                            .foregroundStyle(.primary)
-                    } icon: {
-                        Image("DailySpendLogo")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 26, height: 26)
-                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            .accessibilityHidden(true)
+                    HStack {
+                        Text(L10n.isZh ? "分类预算 (可选)" : "Category Limits (Optional)")
+                            .foregroundStyle(Color.primary)
+                        Spacer()
+                        if !categoryBudgets.isEmpty {
+                            Text(L10n.isZh ? "已设置 \(categoryBudgets.count) 项" : "\(categoryBudgets.count) set").foregroundStyle(.secondary).font(.caption)
+                        }
+                        Image(systemName: "chevron.right").font(.caption).fontWeight(.bold).foregroundStyle(Color(uiColor: .tertiaryLabel))
                     }
+                    // The empty middle of the row, too.
+                    .contentShape(Rectangle())
                 }
-                .accessibilityIdentifier("about-dailyspend")
+                .buttonStyle(.plain)
+                // Beside its page, the list shows what is open.
+                .listRowBackground(showCategoryBudgetSheet && posture == .openFlat
+                    ? Color(uiColor: .secondarySystemGroupedBackground).overlay { themeColor.opacity(0.12) } : nil)
+                    
+                Toggle(L10n.dailyNotification, isOn: $dailyNotify)
+                    .tint(themeColor)
+                    .onChange(of: dailyNotify) { _, isEnabled in
+                        if isEnabled { NotificationManager.shared.requestPermission() }
+                    }
+                if dailyNotify {
+                    DatePicker(L10n.notificationTime, selection: $timeDate, displayedComponents: .hourAndMinute)
+                        .onChange(of: timeDate) { _, newValue in notifyTime = newValue.timeIntervalSince1970 }
+                }
             }
         }
-        .navigationTitle(L10n.settings)
-        .toolbarBackground(Color(uiColor: .systemGroupedBackground), for: .navigationBar)
-        .keyboardDismissInNavigationBar()
+            
+        // MARK: - Privacy
+        Section(header: Text(L10n.isZh ? "隐私" : "Privacy")) {
+            Toggle(L10n.isZh ? "打开时要求设备认证" : "Require Device Authentication", isOn: appLockBinding)
+                .tint(themeColor)
+                .accessibilityHint(L10n.isZh
+                    ? "重新打开 DailySpend 时要求 Face ID、Touch ID 或设备密码。"
+                    : "Requires Face ID, Touch ID, or your device passcode when DailySpend reopens.")
+
+            Text(L10n.isZh
+                ? "开启后，DailySpend 在重新打开时会锁定，且小组件不再显示金额。iOS 可能需要一些时间更新已显示的小组件；如需立即隐藏，请移除小组件。"
+                : "When enabled, DailySpend locks when reopened and widgets hide amounts. iOS may take time to refresh an existing widget; remove it if you need to hide it immediately.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// The second page of two.
+    @ViewBuilder
+    private var dataSections: some View {
+        // MARK: - Data Management
+        Section(header: Text(L10n.dataManagement)) {
+            Button(action: requestEncryptedBackup) {
+                Label(L10n.isZh ? "创建加密备份" : "Create Encrypted Backup", systemImage: "lock.doc")
+                    .foregroundStyle(themeColor)
+            }
+            .disabled(isPreparingBackup)
+            .accessibilityIdentifier("create-json-backup")
+            .accessibilityHint(L10n.isZh ? "创建可保存到文件的完整 JSON 备份" : "Creates a complete JSON backup that you can save to Files.")
+                
+            Button(action: presentFileImporter) {
+                Label(L10n.restoreData, systemImage: "square.and.arrow.down")
+                    .foregroundStyle(.orange)
+            }
+            .disabled(isPreparingRestore)
+            .accessibilityIdentifier("restore-json-backup")
+            .accessibilityHint(L10n.isZh ? "选择先前保存的 JSON 备份" : "Select a previously saved JSON backup.")
+
+            Text(L10n.isZh
+                ? "新备份使用您的密码加密。密码不会被保存或恢复；替换恢复前会要求先保存一份当前数据。"
+                : "New backups are encrypted with your password. DailySpend never stores or recovers it; replacement restore first requires saving your current data.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+            
+        // MARK: - Receipt Scanning
+        Section {
+            HStack(spacing: 12) {
+                Image(systemName: "sparkles")
+                    .font(.title3)
+                    .foregroundStyle(receiptStatus.canReadItems ? themeColor : .secondary)
+                    .frame(width: 28)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.isZh ? "Apple 智能读取收据" : "Apple Intelligence Receipts")
+                    Text(receiptStatus.title)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("receipt-intelligence-status")
+        } header: {
+            Text(L10n.isZh ? "收据扫描" : "Receipt Scanning")
+        } footer: {
+            Text(L10n.isZh
+                 ? "收据在此设备上读取，图片不会被保存或发送到任何地方。没有 Apple 智能的设备仍可识别收据总额。"
+                 : "Receipts are read on this device. Images are never saved or sent anywhere. Devices without Apple Intelligence still read the total.")
+        }
+
+        // MARK: - About
+        Section {
+            Button { showWhatsNew = true } label: {
+                Label {
+                    Text(L10n.isZh ? "DailySpend 新功能" : "What’s New in DailySpend")
+                        .foregroundStyle(.primary)
+                } icon: {
+                    Image(systemName: "sparkles")
+                        .foregroundStyle(themeColor)
+                }
+            }
+            .accessibilityIdentifier("whats-new-replay")
+
+            NavigationLink(value: SettingsLink.about) {
+                Label {
+                    Text(L10n.isZh ? "关于 DailySpend" : "About DailySpend")
+                        .foregroundStyle(.primary)
+                } icon: {
+                    Image("DailySpendLogo")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 26, height: 26)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .accessibilityHidden(true)
+                }
+            }
+            .accessibilityIdentifier("about-dailyspend")
+        }
+    }
+
+    var body: some View {
+        if DuoFeatures.twoPages {
+            presenting(SettingsPages(path: $path, themeColor: themeColor, onAppear: prepare, onDisappear: normalizeBudgetSettings) {
+                budgetSections
+            } second: {
+                dataSections
+            })
+        } else {
+            presenting(Form {
+                budgetSections
+                dataSections
+            }
+            .navigationTitle(L10n.settings)
+            .toolbarBackground(Color(uiColor: .systemGroupedBackground), for: .navigationBar)
+            .keyboardDismissInNavigationBar()
+            .onAppear(perform: prepare)
+            .onDisappear(perform: normalizeBudgetSettings))
+        }
+    }
+
+    /// Two pages have this around both: a form can be asked for on one while
+    /// something else is open on the other.
+    private func presenting(_ list: some View) -> some View {
+        list
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: isInputFocused) { wasFocused, isFocused in
             if wasFocused && !isFocused { normalizeBudgetSettings() }
         }
-        .onAppear {
-            if notifyTime == 0 { var components = Calendar.current.dateComponents([.year, .month, .day], from: Date()); components.hour = 10; components.minute = 0; let defaultTime = Calendar.current.date(from: components) ?? Date(); timeDate = defaultTime; notifyTime = defaultTime.timeIntervalSince1970 } else { timeDate = Date(timeIntervalSince1970: notifyTime) }
-            checkiCloudStatus()
-            receiptStatus = .current
-        }
-        .onDisappear { normalizeBudgetSettings() }
         .onReceive(NotificationCenter.default.publisher(for: .CKAccountChanged)) { _ in
             checkiCloudStatus()
         }
-        .sheet(isPresented: $showCategoryBudgetSheet) { CategoryBudgetSettingView(themeColor: themeColor) }
+        .sheet(isPresented: $showCategoryBudgetSheet) {
+            CategoryBudgetSettingView(themeColor: themeColor)
+                .modifier(SecondPagePresentation(isOpaque: true))
+        }
         .fullScreenCover(isPresented: $showWhatsNew) {
             WhatsNewTour(kind: .replay, themeColor: themeColor) { showWhatsNew = false }
         }
@@ -352,6 +381,7 @@ struct SettingsView: View {
             ) { passphrase in
                 prepareEncryptedBackup(passphrase: passphrase)
             }
+            .modifier(SecondPagePresentation(leavesFirstPageUsable: false))
         }
         .sheet(isPresented: $showRestorePassphraseSheet) {
             BackupPassphraseSheet(
@@ -363,6 +393,7 @@ struct SettingsView: View {
             ) { passphrase in
                 unlockImportedBackup(with: passphrase)
             }
+            .modifier(SecondPagePresentation(leavesFirstPageUsable: false))
         }
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.json]) { result in
             switch result {
@@ -407,7 +438,13 @@ struct SettingsView: View {
         }
         .alert(L10n.errorTitle, isPresented: $showErrorAlert) { Button(L10n.ok) { } } message: { Text(errorMessage) }
     }
-    
+
+    private func prepare() {
+        if notifyTime == 0 { var components = Calendar.current.dateComponents([.year, .month, .day], from: Date()); components.hour = 10; components.minute = 0; let defaultTime = Calendar.current.date(from: components) ?? Date(); timeDate = defaultTime; notifyTime = defaultTime.timeIntervalSince1970 } else { timeDate = Date(timeIntervalSince1970: notifyTime) }
+        checkiCloudStatus()
+        receiptStatus = .current
+    }
+
     private func checkiCloudStatus() {
         // UI tests intentionally run without CloudKit entitlements and an
         // in-memory store. Constructing CKContainer in that environment traps
@@ -591,10 +628,7 @@ struct SettingsView: View {
     }
 
     private func backupFilename(prefix: String) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd_HHmm"
-        return "\(prefix)_\(formatter.string(from: Date()))"
+        JSONBackupDocument.filename(prefix: prefix)
     }
 
     private func handleImportedBackupData(_ data: Data) {
@@ -700,6 +734,17 @@ struct SettingsView: View {
     }
 }
 
+extension JSONBackupDocument {
+    /// Down to the second. With the same name twice, for example after closing
+    /// Files and trying again within a minute, Files never finished saving.
+    static func filename(prefix: String, date: Date = Date()) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd_HHmmss"
+        return "\(prefix)_\(formatter.string(from: date))"
+    }
+}
+
 struct BackupPassphraseSheet: View {
     let title: String
     let message: String
@@ -761,6 +806,7 @@ struct BackupPassphraseSheet: View {
                     .disabled(!isReady)
                 }
             }
+            .modifier(FixedFormBar())
         }
     }
 }
@@ -824,9 +870,7 @@ struct AboutView: View {
                 featureRow("icloud", title: L10n.isZh ? "数据由您掌控" : "Your data, your control",
                            detail: L10n.isZh ? "私有 iCloud 同步，以及由密码保护的备份。" : "Private iCloud sync and passphrase-protected backups.")
 
-                NavigationLink {
-                    InAppPrivacyPolicyView()
-                } label: {
+                NavigationLink(value: SettingsLink.privacyPolicy) {
                     Label(L10n.isZh ? "隐私政策" : "Privacy Policy", systemImage: "hand.raised")
                 }
                 .accessibilityIdentifier("privacy-policy")
@@ -889,15 +933,19 @@ struct AboutView: View {
     }
 }
 
-private struct InAppPrivacyPolicyView: View {
+struct InAppPrivacyPolicyView: View {
     private var privacyContactURL: URL? {
         URL(string: "mailto:jacksonfeng0130@yahoo.com?subject=DailySpend%20Privacy")
+    }
+
+    private var fullPolicyURL: URL? {
+        URL(string: "https://jingruifeng.dev/DailySpend/privacy/")
     }
 
     var body: some View {
         List {
             Section {
-                Text(L10n.isZh ? "2026 年 9 月 4 日起生效" : "Effective September 4, 2026")
+                Text(L10n.isZh ? "2026 年 12 月 24 日起生效" : "Effective December 24, 2026")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text(L10n.isZh
@@ -907,11 +955,11 @@ private struct InAppPrivacyPolicyView: View {
 
             Section(L10n.isZh ? "您的数据" : "Your Data") {
                 Text(L10n.isZh
-                     ? "DailySpend 会存储您输入的支出记录、预算、备注和重复记账设置。分账计算留在设备上；只有当您选择“记录”时，相应份额才会成为支出记录。"
-                     : "DailySpend stores the expenses, budgets, notes, and recurring-entry settings you enter. Split calculations stay on your device; only a share you choose to record becomes an expense.")
+                     ? "DailySpend 会存储您输入的支出记录、预算、备注和重复记账设置。分账计算留在设备上；只有当您选择“记录”时，相应份额才会成为支出记录。数据会一直保留到您删除为止。"
+                     : "DailySpend stores the expenses, budgets, notes, and recurring-entry settings you enter. Split calculations stay on your device; only a share you choose to record becomes an expense. DailySpend keeps them until you delete them.")
                 Text(L10n.isZh
-                     ? "数据保存在受保护的应用存储中，并在可用时通过您的私有 iCloud 数据库同步。开发者无法访问您的私人支出记录。"
-                     : "Your data stays in protected app storage and, when available, your private iCloud database. The developer can’t access your private expense history.")
+                     ? "数据保存在受保护的应用存储中，并在可用时通过您的私有 iCloud 数据库同步。如果在设备的 iCloud 设置中关闭 DailySpend，iOS 可能会移除本机上的支出记录；记录仍在您的 iCloud 中，重新开启后会恢复。关闭前请先创建备份。开发者无法访问您的私人支出记录。"
+                     : "Your data stays in protected app storage and, when available, your private iCloud database. If you turn off DailySpend in your device’s iCloud settings, iOS may remove your expenses from this device. They stay in your iCloud and come back when you turn it on again; create a backup first. The developer can’t access your private expense history.")
                 Text(L10n.isZh
                      ? "您可开启 App Lock，在重新打开 DailySpend 时要求设备认证。应用切换器中也会隐藏财务记录。"
                      : "You can enable App Lock to require device authentication when DailySpend reopens. Financial records are also hidden in the app switcher.")
@@ -919,11 +967,11 @@ private struct InAppPrivacyPolicyView: View {
 
             Section(L10n.isZh ? "收据扫描与备份" : "Receipt Scanning & Backups") {
                 Text(L10n.isZh
-                     ? "收据扫描使用相机或您选择的照片，在设备上识别文字。支持 Apple 智能的设备会用设备端模型整理商家、项目、税费和总额，供您保存前核对。DailySpend 不保留收据图像，也不会将图像或文字发送到任何服务器。"
-                     : "Receipt scanning reads text from the camera or a photo you choose, on your device. On devices with Apple Intelligence, Apple’s on-device model organizes the store, items, tax, and total for you to review before saving. DailySpend doesn’t keep receipt images and never sends images or receipt text to any server.")
+                     ? "收据扫描使用相机、您选择的照片，或在 iPhone Duo 上拖入的图片或 PDF，在设备上识别文字。支持 Apple 智能的设备会用设备端模型整理商家、项目、税费和总额，供您保存前核对。DailySpend 不保存收据图像，也不会将图像发送到任何服务器。您从收据中保存的内容，例如备注里的商家和项目，会与该笔支出一起保存和同步。在展开的 iPhone Duo 上，核对时图像会留在表单旁边，保存或取消后即消失。"
+                     : "Receipt scanning reads text on your device, from the camera, a photo you choose, or, on iPhone Duo, a picture or PDF you drop in. On devices with Apple Intelligence, Apple’s on-device model organizes the store, items, tax, and total for you to review before saving. DailySpend never saves receipt images and never sends them to any server. What you save from a receipt, such as the store and items in a note, is stored and synced like the rest of that expense. On an open iPhone Duo, the picture stays beside the form while you check it, and is gone when you save or cancel.")
                 Text(L10n.isZh
-                     ? "当前备份使用您选择的密码加密。DailySpend 不保存该密码，也无法恢复密码。"
-                     : "Current backup exports are encrypted with a passphrase you choose. DailySpend doesn’t store that passphrase and can’t recover it.")
+                     ? "当前备份使用您选择的密码加密。DailySpend 不保存该密码，也无法恢复密码。CSV 文件没有加密。"
+                     : "Current backup exports are encrypted with a passphrase you choose. DailySpend doesn’t store that passphrase and can’t recover it. CSV files are not encrypted.")
             }
 
             Section(L10n.isZh ? "小组件与通知" : "Widgets & Notifications") {
@@ -934,16 +982,25 @@ private struct InAppPrivacyPolicyView: View {
 
             Section(L10n.isZh ? "您的选择" : "Your Choices") {
                 Text(L10n.isZh
-                     ? "您可随时删除支出和分类预算。如果使用 iCloud，删除操作会在 iCloud 可用时同步。删除 DailySpend 会移除该设备上的本地数据。"
-                     : "You can delete expenses and category budgets at any time. If you use iCloud, deletions sync when iCloud is available. Deleting DailySpend removes its local data from that device.")
+                     ? "您可随时删除支出和分类预算。如果使用 iCloud，删除操作会在 iCloud 可用时同步。删除 DailySpend 会移除该设备上的本地数据，但不会删除您 iCloud 中的数据；如需一并删除，请前往“设置”，轻点您的姓名，再依次轻点“iCloud”和“储存空间”，选择 DailySpend 并删除其数据，您其他设备上的数据也可能随之移除。"
+                     : "You can delete expenses and category budgets at any time. If you use iCloud, deletions sync when iCloud is available. Deleting DailySpend removes its local data from that device, but not what is in your iCloud. To delete that as well, open Settings, tap your name, then iCloud, then Storage, choose DailySpend, and delete its data. This can also remove it from your other devices.")
                 Text(L10n.isZh
-                     ? "相机和通知权限均为可选，可在 iOS “设置”中更改。DailySpend 不提供用户账户，也不会在开发者服务器上保存您的支出历史。"
-                     : "Camera and notification access are optional and can be changed in iOS Settings. DailySpend doesn’t operate user accounts or keep a developer-hosted copy of your expense history.")
+                     ? "相机和通知权限均为可选，可在 iOS “设置”中更改。DailySpend 不提供用户账户，也不会在开发者服务器上保存您的支出历史。如果使用 Siri 或快捷指令，请求由 Apple 按照其隐私政策处理。"
+                     : "Camera and notification access are optional and can be changed in iOS Settings. DailySpend doesn’t operate user accounts or keep a developer-hosted copy of your expense history. If you use Siri or Shortcuts, Apple handles the request under its own privacy policy.")
             }
 
             if let privacyContactURL {
-                Section(L10n.isZh ? "联系方式" : "Contact") {
+                Section {
                     Link("jacksonfeng0130@yahoo.com", destination: privacyContactURL)
+                    if let fullPolicyURL {
+                        Link(L10n.isZh ? "网页上的完整隐私政策" : "Full Privacy Policy on the Web", destination: fullPolicyURL)
+                    }
+                } header: {
+                    Text(L10n.isZh ? "联系方式" : "Contact")
+                } footer: {
+                    Text(L10n.isZh
+                         ? "如果您发来邮件，开发者会收到您的邮箱地址和邮件内容，仅用于回复您和解决问题，并会应您的要求删除。"
+                         : "If you write an email, the developer receives your address and what you write, uses them only to answer you and fix the problem, and deletes them if you ask.")
                 }
             }
         }
@@ -984,6 +1041,7 @@ struct CategoryBudgetSettingView: View {
                     .fontWeight(.bold).tint(themeColor)
                 }
             }
+            .modifier(FixedFormBar())
         }
     }
 }

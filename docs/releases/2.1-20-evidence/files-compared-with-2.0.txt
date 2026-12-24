@@ -1,0 +1,77 @@
+DailySpend 2.1 (20) against 2.0 (17), tag v2.0. Every file of the app and the widget.
+
+Changed or new:
+ DailySpend.xcodeproj/project.pbxproj |  16 +-
+ DailySpend/AppUtils.swift            |  60 +++++-
+ DailySpend/CommonComponents.swift    | 146 ++++++++++++++
+ DailySpend/ContentView.swift         |  71 ++++---
+ DailySpend/DuoOpening.swift          | 524 +++++++++++++++++++++++++++++++++++++++++++++++
+ DailySpend/DuoSupport.swift          | 270 +++++++++++++++++++++++++
+ DailySpend/HomePages.swift           | 498 +++++++++++++++++++++++++++++++++++++++++++++
+ DailySpend/HomeViews.swift           | 266 ++++++++++++++++--------
+ DailySpend/InsightsActivity.swift    | 210 ++++++++++---------
+ DailySpend/InsightsAnalysis.swift    | 188 +++++++++++------
+ DailySpend/InsightsCharts.swift      | 194 +++++++++++-------
+ DailySpend/InsightsPages.swift       | 195 ++++++++++++++++++
+ DailySpend/InsightsViews.swift       | 457 ++++++++++++++++++++++++-----------------
+ DailySpend/OuterScreenForm.swift     | 193 ++++++++++++++++++
+ DailySpend/PeriodRecap.swift         |  13 +-
+ DailySpend/ReceiptCash.swift         | 236 ++++++++++++++++++++++
+ DailySpend/ReceiptDraft.swift        | 610 +++++++++++++++++++++++++++++++++++++++++++++++++++----
+ DailySpend/ReceiptDrag.swift         |  70 +++++++
+ DailySpend/ReceiptDrop.swift         | 233 +++++++++++++++++++++
+ DailySpend/ReceiptIntelligence.swift | 189 +++++++++++++----
+ DailySpend/ReceiptItemTable.swift    | 392 +++++++++++++++++++++++++++++++++++
+ DailySpend/ReceiptPhotoPage.swift    | 248 +++++++++++++++++++++++
+ DailySpend/ReceiptPlace.swift        |  69 +++++++
+ DailySpend/ReceiptPrinting.swift     | 198 ++++++++++++++++++
+ DailySpend/ReceiptScanFlow.swift     | 395 +++++++++++++++++++++++++-----------
+ DailySpend/ReceiptScannerView.swift  |   8 +
+ DailySpend/ReceiptSecondLook.swift   | 216 ++++++++++++++++++++
+ DailySpend/SettingsPages.swift       | 109 ++++++++++
+ DailySpend/SettingsView.swift        | 443 ++++++++++++++++++++++------------------
+ DailySpend/SplitBillBasketView.swift | 544 ++++++++++++++++++++++++++++---------------------
+ DailySpend/SplitBillComponents.swift |  31 ++-
+ DailySpend/SplitBillEvenlyView.swift | 335 ++++++++++++++++++++----------
+ DailySpend/SplitBillLogic.swift      |  86 ++++----
+ DailySpend/SplitBillPages.swift      | 831 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ DailySpend/SplitBillView.swift       | 285 +++++++++++++++++++++-----
+ DailySpend/TransactionViews.swift    | 216 +++++++++++++++-----
+ DailySpend/WhatsNew.swift            | 357 +++++++++++++++++++++++++-------
+ 37 files changed, 7935 insertions(+), 1467 deletions(-)
+
+Unchanged:
+DailySpend.xcodeproj/project.xcworkspace/contents.xcworkspacedata
+DailySpend.xcodeproj/xcshareddata/xcschemes/DailySpend.xcscheme
+DailySpend/AppModels.swift
+DailySpend/AppShortcuts.xcstrings
+DailySpend/Assets.xcassets/AccentColor.colorset/Contents.json
+DailySpend/Assets.xcassets/AppIcon.appiconset/Contents.json
+DailySpend/Assets.xcassets/AppIcon.appiconset/logo.png
+DailySpend/Assets.xcassets/Contents.json
+DailySpend/Assets.xcassets/DailySpendLogo.imageset/Contents.json
+DailySpend/Assets.xcassets/DailySpendLogo.imageset/wallet.png
+DailySpend/DailySpend.entitlements
+DailySpend/DailySpendApp.swift
+DailySpend/DailySpendIntents.swift
+DailySpend/Expense.swift
+DailySpend/Friend.swift
+DailySpend/Info.plist
+DailySpend/Money.swift
+DailySpend/MoneyStoreMigration.swift
+DailySpend/OpenDailySpendIntent.swift
+DailySpend/PrivacyInfo.xcprivacy
+DailySpend/QuickEntry.swift
+DailySpend/SceneProtectionWindow.swift
+DailySpend/SecureBackupCodec.swift
+DailySpend/WidgetSnapshot.swift
+DailySpendWidget/Assets.xcassets/AccentColor.colorset/Contents.json
+DailySpendWidget/Assets.xcassets/AppIcon.appiconset/Contents.json
+DailySpendWidget/Assets.xcassets/Contents.json
+DailySpendWidget/Assets.xcassets/WidgetBackground.colorset/Contents.json
+DailySpendWidget/DailySpendControls.swift
+DailySpendWidget/DailySpendWidget.swift
+DailySpendWidget/DailySpendWidgetLiveActivity.swift
+DailySpendWidget/Info.plist
+DailySpendWidget/PrivacyInfo.xcprivacy
+DailySpendWidgetExtension.entitlements

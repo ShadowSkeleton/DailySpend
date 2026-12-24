@@ -2,6 +2,7 @@ import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
 import CoreTransferable
+import CryptoKit
 
 // MARK: - CSV & JSON
 struct CSVDocument: FileDocument, Transferable {
@@ -93,6 +94,10 @@ struct CategoryBudgetBackupItem: Codable, Equatable {
     }
 
     var normalizedAmount: Double { money.amount }
+
+    /// Early versions could store a limit that rounds to 0.00. It limits
+    /// nothing, and is no reason to refuse a backup.
+    var isLimit: Bool { money > .zero && !category.allSatisfy(\.isWhitespace) }
 }
 
 struct BackupSettings: Codable, Equatable {
@@ -101,6 +106,17 @@ struct BackupSettings: Codable, Equatable {
     let alertThreshold: Double
     let dailyNotify: Bool
     let notifyTime: Double
+
+    /// Amounts as Settings keeps them, in whole cents and never below zero. It
+    /// tidies them when it closes, but a backup can be made before that, and an
+    /// odd budget is no reason to refuse someone's expenses.
+    var cleaned: BackupSettings {
+        func clean(_ amount: Double) -> Double {
+            Money(minorUnits: min(max(Money(amount).minorUnits, 0), ExpenseInputValidator.maximumInputMinorUnits)).amount
+        }
+        return BackupSettings(isBudgetEnabled: isBudgetEnabled, budgetAmount: clean(budgetAmount), alertThreshold: clean(alertThreshold),
+                              dailyNotify: dailyNotify, notifyTime: notifyTime)
+    }
 }
 
 struct AppBackup: Codable {
@@ -150,14 +166,19 @@ extension AppBackup {
                     amountMinorUnits: $0.money.minorUnits
                 )
             },
-            settings: settings
+            settings: settings.cleaned
         )
         let encoder = JSONEncoder()
         // V2 uses an absolute ISO 8601 timestamp so changing time zones
         // between export and restore cannot move an expense to another day.
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = .prettyPrinted
-        return try encoder.encode(backup)
+        let data = try encoder.encode(backup)
+        // A file that can't be restored must never be called a backup.
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        try BackupRestorer.validate(decoder.decode(AppBackup.self, from: data))
+        return data
     }
 }
 
@@ -188,50 +209,82 @@ enum BackupRestorer {
     ) throws -> BackupSettings? {
         try validate(importedBackup.backup)
 
-        let incomingExpenses = importedBackup.backup.expenses
         let existingExpenses = try modelContext.fetch(FetchDescriptor<Expense>())
         let existingByID = Dictionary(grouping: existingExpenses, by: \.id)
-        var incomingIDs = Set<UUID>()
-
-        for item in incomingExpenses {
+        // Nearly always one item for each ID. Restoring one file on two phones
+        // that sync leaves two records with one ID, and a backup holds both.
+        var savedIDs: [UUID] = []
+        var itemsByID: [UUID: [ExpenseBackupItem]] = [:]
+        for item in importedBackup.backup.expenses {
             let id = importedBackup.isLegacy ? UUID() : (item.id ?? UUID())
-            guard incomingIDs.insert(id).inserted else {
-                throw CocoaError(.fileReadCorruptFile)
+            if itemsByID[id] == nil { savedIDs.append(id) }
+            itemsByID[id, default: []].append(item)
+        }
+        var matched = Set<ObjectIdentifier>()
+
+        for id in savedIDs {
+            var items = itemsByID[id] ?? []
+            var records = existingByID[id] ?? []
+            var freeIDs = records.isEmpty ? [id] : []
+            // A second item gets an ID of its own, always the same one, so
+            // merging the file again finds it and adds nothing.
+            var number = 1
+            while items.count > 1, freeIDs.count < items.count {
+                let copy = copyID(of: id, number: number)
+                number += 1
+                guard itemsByID[copy] == nil else { continue }
+                if let known = existingByID[copy] { records += known } else { freeIDs.append(copy) }
             }
 
-            if let existing = existingByID[id]?.first {
+            func match(_ record: Expense, with item: ExpenseBackupItem) {
+                matched.insert(ObjectIdentifier(record))
                 // A merge never changes a matching local record. The local copy
                 // might be newer than the backup, and we have no edit timestamp
                 // that could resolve that safely.
-                guard mode == .replace else { continue }
-                update(existing, from: item)
-            } else {
-                let expense = Expense(
-                    id: id,
-                    amount: item.normalizedAmount,
-                    amountMinorUnits: item.money.minorUnits,
-                    category: item.category,
-                    note: item.note,
-                    date: item.date
-                )
-                update(expense, from: item)
-                modelContext.insert(expense)
+                if mode == .replace { update(record, from: item) }
+            }
+            // Those that are the same find each other first. Each record is for
+            // one item only.
+            items.removeAll { item in
+                guard let same = records.firstIndex(where: { isSame($0, item) }) else { return false }
+                match(records.remove(at: same), with: item)
+                return true
+            }
+            for item in items {
+                if !records.isEmpty {
+                    match(records.removeFirst(), with: item)
+                } else {
+                    let expense = Expense(
+                        id: freeIDs.removeFirst(),
+                        amount: item.normalizedAmount,
+                        amountMinorUnits: item.money.minorUnits,
+                        category: item.category,
+                        note: item.note,
+                        date: item.date
+                    )
+                    update(expense, from: item)
+                    modelContext.insert(expense)
+                }
             }
         }
 
         if mode == .replace {
-            for expense in existingExpenses where !incomingIDs.contains(expense.id) {
+            for expense in existingExpenses where !matched.contains(ObjectIdentifier(expense)) {
                 modelContext.delete(expense)
             }
         }
 
-        let incomingBudgets = importedBackup.backup.categoryBudgets
+        // Two phones can each set a limit for one category before they sync. The
+        // first is the one the app shows.
+        var incomingCategories = Set<String>()
+        let incomingBudgets = importedBackup.backup.categoryBudgets.filter { $0.isLimit && incomingCategories.insert($0.category).inserted }
         let existingBudgets = try modelContext.fetch(FetchDescriptor<CategoryBudget>())
         let budgetsByCategory = Dictionary(grouping: existingBudgets, by: \.category)
-        let incomingCategories = Set(incomingBudgets.map(\.category))
+        var matchedBudgets = Set<ObjectIdentifier>()
 
         for item in incomingBudgets {
             if let existing = budgetsByCategory[item.category]?.first {
+                matchedBudgets.insert(ObjectIdentifier(existing))
                 if mode == .replace {
                     existing.setMoney(item.money)
                 }
@@ -247,13 +300,27 @@ enum BackupRestorer {
         }
 
         if mode == .replace {
-            for budget in existingBudgets where !incomingCategories.contains(budget.category) {
+            for budget in existingBudgets where !matchedBudgets.contains(ObjectIdentifier(budget)) {
                 modelContext.delete(budget)
             }
         }
 
         try modelContext.save()
-        return mode == .replace ? importedBackup.backup.settings : nil
+        return mode == .replace ? importedBackup.backup.settings?.cleaned : nil
+    }
+
+    /// An ID for a second record that shares one. It is always the same, so
+    /// merging a file again adds nothing.
+    private static func copyID(of id: UUID, number: Int) -> UUID {
+        let digest = Array(SHA256.hash(data: Data("\(id.uuidString) \(number)".utf8)))
+        return NSUUID(uuidBytes: Array(digest.prefix(16))) as UUID
+    }
+
+    /// Backups keep whole seconds.
+    private static func isSame(_ expense: Expense, _ item: ExpenseBackupItem) -> Bool {
+        expense.money == item.money && expense.category == item.category && expense.note == item.note
+            && abs(expense.date.timeIntervalSince(item.date)) < 1
+            && expense.safeFrequency == (item.frequency ?? .none) && expense.isRecurringChild == (item.isRecurringChild ?? false)
     }
 
     private static func update(_ expense: Expense, from item: ExpenseBackupItem) {
@@ -266,37 +333,30 @@ enum BackupRestorer {
         expense.isRecurringChild = item.isRecurringChild ?? false
     }
 
-    private static func validate(_ backup: AppBackup) throws {
+    static func validate(_ backup: AppBackup) throws {
         guard backup.formatVersion > 0, backup.formatVersion <= AppBackup.currentFormatVersion else {
             throw CocoaError(.fileReadCorruptFile)
         }
 
-        // Zero-value records from earlier versions remain restorable. New input
-        // blocks zero, but rejecting older backup data would break migration.
+        // Records of 0.00 or below from earlier versions remain restorable. New
+        // input blocks them, but rejecting older backup data would break
+        // migration, and one of them would block every backup.
         for expense in backup.expenses {
             guard isValidBackupExpenseAmount(expense) else {
                 throw CocoaError(.fileReadCorruptFile)
             }
         }
 
-        var budgetCategories = Set<String>()
-        for budget in backup.categoryBudgets {
-            let category = budget.category.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !category.isEmpty,
-                  budget.amount.isFinite,
-                  budget.normalizedAmount > 0,
+        for budget in backup.categoryBudgets where budget.isLimit {
+            guard budget.amount.isFinite,
                   budget.money.minorUnits <= ExpenseInputValidator.maximumInputMinorUnits,
-                  isConsistent(budget.amount, minorUnits: budget.amountMinorUnits),
-                  budgetCategories.insert(budget.category).inserted else {
+                  isConsistent(budget.amount, minorUnits: budget.amountMinorUnits) else {
                 throw CocoaError(.fileReadCorruptFile)
             }
         }
 
         if let settings = backup.settings {
-            guard (settings.budgetAmount == 0 || ExpenseInputValidator.isValidAmount(settings.budgetAmount)),
-                  (settings.alertThreshold == 0 || ExpenseInputValidator.isValidAmount(settings.alertThreshold)),
-                  settings.notifyTime.isFinite,
-                  settings.notifyTime >= 0 else {
+            guard settings.notifyTime.isFinite, settings.notifyTime >= 0 else {
                 throw CocoaError(.fileReadCorruptFile)
             }
         }
@@ -304,8 +364,7 @@ enum BackupRestorer {
 
     private static func isValidBackupExpenseAmount(_ item: ExpenseBackupItem) -> Bool {
         item.amount.isFinite &&
-        item.normalizedAmount >= 0 &&
-        item.money.minorUnits <= ExpenseInputValidator.maximumInputMinorUnits &&
+        abs(item.normalizedAmount) <= Money(minorUnits: ExpenseInputValidator.maximumInputMinorUnits).amount &&
         isConsistent(item.amount, minorUnits: item.amountMinorUnits)
     }
 
