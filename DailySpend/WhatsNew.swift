@@ -489,7 +489,7 @@ private struct TourPageView: View {
             return (
                 zh ? "专为 iPhone Duo 打造" : "Made for iPhone Duo",
                 zh ? "展开，就多一页。这边选分类，那边看支出。合上手机，正在输入的内容也还在。"
-                   : "Open it, and a second page joins in. Pick a category on one side, see the spending on the other. Close it, and what you were typing is still there.",
+                   : "Open it, and a second page joins in. Pick a category on one side, see your spending on the other. Close it, and what you were typing is still there.",
                 isLast && kind != .replay ? seeAgain : nil
             )
         }
