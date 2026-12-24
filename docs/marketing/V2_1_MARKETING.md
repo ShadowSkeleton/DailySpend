@@ -89,9 +89,17 @@ DailySpend 2.1，App Store 可以更新了。
 
 ## Screenshots
 
-iPhone Duo only, English and Chinese, from the finished app with made-up data:
-Home open, Split Bill standing on a table, Insights open, Home closed. The other
-sizes keep their 2.0 pictures.
+iPhone Duo only, in `AppStoreScreenshots/2.1/iPhone-Duo/` (kept out of git), 2853 ×
+2007, the size Apple lists for the inner display, landscape. Finished app,
+made-up data. With them, the product page shows a badge saying the app is made
+for iPhone Duo. The other sizes keep their 2.0 pictures.
+
+| File | English | 中文 |
+|---|---|---|
+| `01-two-pages` | Open it, and a second page joins in. Pick a category on one side, see your spending on the other. | 展开，就多一页。这边选分类，那边看支出。 |
+| `02-on-the-table` | Stand it on the table. The amount faces everyone, and the buttons stay at your hand. | 立在桌上，金额朝着大家。按钮在你手边。 |
+| `03-insights` | Your month at a glance. The trend on one side, the breakdown on the other. | 这个月花多少，一眼有数。这边看走势，那边看构成。 |
+| `04-closed` | Close it, and carry on. What you were typing is still there. | 合上手机，内容也还在。记到一半，合上接着记。 |
 
 ## Claims to keep true
 
