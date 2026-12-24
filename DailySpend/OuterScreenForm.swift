@@ -35,11 +35,13 @@ struct OuterAmount: ViewModifier {
 struct FormSurface: View {
     let form: OuterForm
     let themeColor: Color
+    @Environment(\.isDuo) private var isDuo
 
     var body: some View {
         Color(uiColor: .systemGroupedBackground)
             .overlay(themeColor.opacity(form.isAmountAlone ? 0.1 : 0))
-            .ignoresSafeArea()
+            // Other iPhones keep what they had behind the keyboard.
+            .ignoresSafeArea(isDuo ? .all : .container)
     }
 }
 
@@ -157,6 +159,7 @@ struct TypingThroughFolding<Field: Equatable>: ViewModifier {
     let resume: (Field) -> Void
 
     @Environment(\.outerScreen) private var outerScreen
+    @Environment(\.isAppLocked) private var isAppLocked
     @State private var last: Field?
     @State private var typing = FoldedWhileTyping()
 
@@ -172,7 +175,7 @@ struct TypingThroughFolding<Field: Equatable>: ViewModifier {
                 // The keyboard is asked for once everything rests. Buttons that
                 // still move could stop the app, as in New Expense.
                 try? await Task.sleep(for: .milliseconds(1_000))
-                guard !Task.isCancelled, field == nil else { return }
+                guard !Task.isCancelled, field == nil, !isAppLocked else { return }
                 typing = FoldedWhileTyping()
                 resume(last)
             }

@@ -24,10 +24,11 @@ final class ReceiptScanController {
 
     @ObservationIgnored var onDraft: ((ReceiptDraft) -> Void)?
     @ObservationIgnored private let reader: any ReceiptReading
-    @ObservationIgnored private let showsPhoto: Bool
+    /// Only iPhone Duo has a page for the photo. Anywhere else it isn't kept.
+    @ObservationIgnored var showsPhoto: Bool
     @ObservationIgnored private var readingTask: Task<Void, Never>?
 
-    init(reader: any ReceiptReading = ReceiptReader(), showsPhoto: Bool = DuoFeatures.twoPages) {
+    init(reader: any ReceiptReading = ReceiptReader(), showsPhoto: Bool = false) {
         self.reader = reader
         self.showsPhoto = showsPhoto
     }
@@ -174,10 +175,12 @@ private struct ReceiptScanningModifier: ViewModifier {
     let place: ReceiptReadingPlace
     @AppStorage("showScanTip") private var showScanTip = true
     @Environment(\.devicePosture) private var posture
+    @Environment(\.isDuo) private var isDuo
     @Environment(DuoOpeningMotion.self) private var motion: DuoOpeningMotion?
 
     func body(content: Content) -> some View {
         content
+            .onChange(of: isDuo, initial: true) { _, isDuo in controller.showsPhoto = isDuo }
             // What lies under a veil waits, also for VoiceOver. A view that
             // shows the progress on a page of its own sees to it itself.
             .disabled(controller.isReading && place == .secondPage && posture != .compact)

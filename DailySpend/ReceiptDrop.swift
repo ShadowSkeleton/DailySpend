@@ -120,6 +120,7 @@ private struct ReceiptDropTarget: ViewModifier {
     /// Also there when another app has the other half of the screen, and nil on
     /// every other device.
     @Environment(\.deviceFold) private var fold
+    @Environment(\.isDuo) private var isDuo
     @Environment(\.isAppLocked) private var isAppLocked
     @State private var isOver = false
 
@@ -138,7 +139,7 @@ private struct ReceiptDropTarget: ViewModifier {
                     default: isOver = false
                     }
                 }
-                .overlay { if isList { ReceiptDropLayer(isEnabled: takesDrops, isOver: $isOver, onDrop: take) } }
+                .overlay { if isList, isDuo { ReceiptDropLayer(isEnabled: takesDrops, isOver: $isOver, onDrop: take) } }
                 .overlay {
                     if isOver {
                         RoundedRectangle(cornerRadius: 24)

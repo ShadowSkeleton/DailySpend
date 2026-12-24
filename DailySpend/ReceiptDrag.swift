@@ -48,11 +48,12 @@ private struct ReceiptDrag: ViewModifier {
     let receipt: () -> ReceiptData?
 
     @Environment(\.deviceFold) private var fold
+    @Environment(\.isDuo) private var isDuo
     @Environment(\.displayScale) private var displayScale
 
     func body(content: Content) -> some View {
         #if compiler(>=6.4)
-        if #available(iOS 27.0, *) {
+        if #available(iOS 27.0, *), isDuo {
             content
                 .contentShape(.dragPreview, RoundedRectangle(cornerRadius: cornerRadius).inset(by: -margin))
                 .draggable(containerItemID: DraggedReceipt.id)
