@@ -213,9 +213,38 @@ struct InteractivePieChart: View {
     let themeColor: Color
     let cardBackground: Color
 
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Image(systemName: "chart.pie.fill")
+                    .foregroundStyle(themeColor)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.spendingBreakdown).font(.headline)
+                }
+            }
+
+            CategoryRing(expenses: expenses, selectedCategoryName: $selectedCategoryName)
+                .frame(height: 260)
+        }
+        .padding(24)
+        .background(RoundedRectangle(cornerRadius: 24).fill(cardBackground).shadow(color: .black.opacity(0.03), radius: 15))
+        .padding(.horizontal)
+    }
+}
+
+/// The ring of categories with the total, or the picked one, in its middle.
+struct CategoryRing: View {
+    let expenses: [Expense]
+    @Binding var selectedCategoryName: String?
+    /// On a page of its own: as large as the page allows, its text made to
+    /// fit inside, and a grey ring where nothing was spent yet.
+    var fillsPage = false
+
     var totalAmount: Double { expenses.reduce(0) { $0 + $1.normalizedAmount } }
 
-    var categoryStats: [(name: String, displayName: String, total: Double, color: Color)] {
+    var categoryStats: [(name: String, displayName: String, total: Double, color: Color)] { Self.stats(of: expenses) }
+
+    static func stats(of expenses: [Expense]) -> [(name: String, displayName: String, total: Double, color: Color)] {
         let grouped = Dictionary(grouping: expenses, by: { $0.category })
         return grouped.map { (key, value) in
             let total = value.reduce(0) { $0 + $1.normalizedAmount }
@@ -237,16 +266,16 @@ struct InteractivePieChart: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Image(systemName: "chart.pie.fill")
-                    .foregroundStyle(themeColor)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.spendingBreakdown).font(.headline)
-                }
-            }
-
+        GeometryReader { space in
+            let side = min(space.size.width, space.size.height)
             ZStack {
+                if fillsPage, expenses.isEmpty {
+                    // As wide as the parts of a full one.
+                    Circle()
+                        .strokeBorder(Color.gray.opacity(0.12), lineWidth: side * 0.14)
+                        .frame(width: side * 0.9, height: side * 0.9)
+                        .accessibilityHidden(true)
+                }
                 Chart(categoryStats, id: \.name) { item in
                     let isSelected = selectedCategoryName == item.name
                     SectorMark(
@@ -260,7 +289,6 @@ struct InteractivePieChart: View {
                     .shadow(radius: isSelected ? 4 : 0)
                     .opacity(selectedCategoryName == nil || isSelected ? 1.0 : 0.5)
                 }
-                .frame(height: 260)
                 .chartLegend(.hidden)
                 .chartOverlay { proxy in
                     GeometryReader { geo in
@@ -304,10 +332,11 @@ struct InteractivePieChart: View {
                        let selectedItem = categoryStats.first(where: { $0.name == selectedName }) {
                         Text(L10n.categoryName(selectedItem.name))
                             .font(.caption).fontWeight(.bold).foregroundStyle(.secondary)
+                            .minimumScaleFactor(fillsPage ? 0.4 : 1).lineLimit(fillsPage ? 1 : nil)
                         Text(selectedItem.total.formatted(.currency(code: L10n.currencyCode)))
                             .roundedNumFont(size: 28, weight: .black)
                             .foregroundStyle(selectedItem.color)
-                            .minimumScaleFactor(0.5).lineLimit(1)
+                            .minimumScaleFactor(fillsPage ? 0.3 : 0.5).lineLimit(1)
                             .contentTransition(.numericText())
                         Text("\(String(format: "%.1f", selectedItem.total / totalAmount * 100))%")
                             .font(.caption).fontWeight(.bold).foregroundStyle(.secondary)
@@ -318,16 +347,16 @@ struct InteractivePieChart: View {
                         Text(totalAmount.formatted(.currency(code: L10n.currencyCode)))
                             .roundedNumFont(size: 28, weight: .black)
                             .foregroundStyle(.primary)
-                            .minimumScaleFactor(0.5).lineLimit(1)
+                            .minimumScaleFactor(fillsPage ? 0.3 : 0.5).lineLimit(1)
                             .contentTransition(.numericText())
                     }
                 }
-                .frame(width: 140)
+                // Inside the ring: 260 points have room for 140, and a smaller
+                // ring loses nearly all of what it is smaller by.
+                .frame(width: fillsPage ? max(60, 140 - max(0, 260 - side) * 0.85) : 140)
                 .allowsHitTesting(false)
             }
+            .frame(width: space.size.width, height: space.size.height)
         }
-        .padding(24)
-        .background(RoundedRectangle(cornerRadius: 24).fill(cardBackground).shadow(color: .black.opacity(0.03), radius: 15))
-        .padding(.horizontal)
     }
 }

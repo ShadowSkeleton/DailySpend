@@ -876,6 +876,7 @@ final class ReceiptIntelligenceTests: XCTestCase {
                 report.append("\(name): total=\(draft.amountToRecord.map { "\($0.amount)" } ?? "-") merchant=\(draft.merchant ?? "-") category=\(draft.category ?? "-") tipped=\(draft.isTippedService.map(String.init) ?? "-") items=\(draft.items.count) split=\(draft.itemsForSplit().count) tax=\(draft.taxForSplit?.amount ?? 0) tip=\(draft.tip?.amount ?? 0) discount=\(draft.discount?.amount ?? 0) date=\(draft.date.map { $0.formatted(date: .numeric, time: .omitted) } ?? "-") verified=\(draft.isVerified) suggested=\(draft.suggestedTips.map { "\($0.percent)%:\($0.amount.amount)" }) basis=\(draft.suggestedTipBasis.map { "\($0)" } ?? "-") issues=\(draft.issues)")
                 if let expected = expectedTotals[name] {
                     XCTAssertEqual(draft.amountToRecord, Money(minorUnits: expected), name)
+                    XCTAssertNotNil(draft.totalPlace, "\(name): the photo can point to its total")
                     ranModel = ranModel || draft.source == .appleIntelligence
                     if let items = expectedItems[name], ranModel {
                         XCTAssertEqual(draft.items.flatMap { [Int64($0.quantity), $0.price.minorUnits] }, items, name)

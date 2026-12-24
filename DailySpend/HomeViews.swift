@@ -30,6 +30,12 @@ struct HomeView: View {
     @State private var expenseSheet: ExpenseSheet?
     @State private var scanner = ReceiptScanController()
     @State private var homeSelectedMonth = Date()
+    @State private var showsMonthPicker = false
+    /// What is picked on the first of two pages.
+    @State private var choice = HomeChoice()
+    /// Connects the open form with the page beside it.
+    @State private var form = ExpenseFormLink()
+    @Environment(\.devicePosture) private var posture
     @State private var expensePendingDeletion: Expense?
     @State private var showDeleteConfirmation = false
     @State private var showDeleteError = false
@@ -42,77 +48,76 @@ struct HomeView: View {
         NavigationStack {
             ZStack {
                 backgroundColor.ignoresSafeArea()
-                List {
-                    // MARK: - Header Section
-                    Section {
-                        HomeHeaderView(
-                            currentMonth: $homeSelectedMonth,
-                            total: currentMonthTotal,
-                            themeColor: themeColor,
-                            isBudgetEnabled: isBudgetEnabled,
-                            budgetAmount: budgetAmount,
-                            categoryBudgets: categoryBudgets,
-                            monthlyExpenses: filteredExpenses
-                        )
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .id("Header-\(homeSelectedMonth.timeIntervalSince1970)")
-                    }
+                if posture == .openFlat {
+                    HomePages(
+                        month: $homeSelectedMonth,
+                        expenses: filteredExpenses,
+                        choice: $choice,
+                        form: expenseSheet == nil ? nil : form,
+                        scanner: scanner,
+                        showsMonthPicker: $showsMonthPicker,
+                        themeColor: themeColor,
+                        isBudgetEnabled: isBudgetEnabled,
+                        budgetAmount: budgetAmount,
+                        categoryBudgets: categoryBudgets,
+                        onEdit: edit,
+                        onDelete: confirmDeletion,
+                        onAdd: { expenseSheet = .add },
+                        onOpenSplitBill: onOpenSplitBill
+                    )
+                } else {
+                    List {
+                        // MARK: - Header Section
+                        Section {
+                            HomeHeaderView(
+                                currentMonth: $homeSelectedMonth,
+                                showsMonthPicker: $showsMonthPicker,
+                                total: currentMonthTotal,
+                                themeColor: themeColor,
+                                isBudgetEnabled: isBudgetEnabled,
+                                budgetAmount: budgetAmount,
+                                categoryBudgets: categoryBudgets,
+                                monthlyExpenses: filteredExpenses
+                            )
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                            .id("Header-\(homeSelectedMonth.timeIntervalSince1970)")
+                        }
                     
-                    // MARK: - Transaction List Section
-                    if filteredExpenses.isEmpty {
-                        HomeEmptyState(
-                            onAddExpense: { expenseSheet = .add },
-                            onOpenSplitBill: onOpenSplitBill
-                        )
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .padding(.top, 28)
-                    } else {
-                        Section(header:
-                            HStack {
-                                Text(L10n.recentTransactions)
-                                Spacer()
-                                Text(homeSelectedMonth.formatted(.dateTime.month().year()))
-                                    .font(.caption)
-                                    .textCase(nil)
-                            }
-                            .font(.headline)
-                            .foregroundStyle(.secondary)
-                        ) {
-                            ForEach(filteredExpenses) { expense in
-                                Button {
-                                    guard expenseSheet == nil else { return }
-                                    expenseSheet = .edit(expense)
-                                } label: {
-                                    ExpenseRowCard(expense: expense)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .contentShape(Rectangle())
+                        // MARK: - Transaction List Section
+                        if filteredExpenses.isEmpty {
+                            HomeEmptyState(
+                                onAddExpense: { expenseSheet = .add },
+                                onOpenSplitBill: onOpenSplitBill
+                            )
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                            .padding(.top, 28)
+                        } else {
+                            Section(header:
+                                HStack {
+                                    Text(L10n.recentTransactions)
+                                    Spacer()
+                                    Text(homeSelectedMonth.formatted(.dateTime.month().year()))
+                                        .font(.caption)
+                                        .textCase(nil)
                                 }
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier("transaction-\(expense.id)")
-                                .accessibilityHint(L10n.isZh ? "编辑这笔支出" : "Edit this expense")
-                                    .background(Color(uiColor: .secondarySystemGroupedBackground))
-                                    .cornerRadius(12)
-                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                        Button(role: .destructive) {
-                                            expensePendingDeletion = expense
-                                            showDeleteConfirmation = true
-                                        } label: { Label(L10n.deleteTransaction, systemImage: "trash") }
-                                        .tint(.red)
-                                    }
-                                    .listRowSeparator(.hidden)
-                                    .listRowBackground(Color.clear)
-                                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                                .font(.headline)
+                                .foregroundStyle(.secondary)
+                            ) {
+                                ForEach(filteredExpenses) { expense in
+                                    HomeExpenseRow(expense: expense, onEdit: edit, onDelete: confirmDeletion)
+                                }
                             }
                         }
                     }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
             }
-            .navigationTitle("DailySpend")
+            // Two pages have the title on their own first line.
+            .navigationTitle(posture == .openFlat ? "" : "DailySpend")
             .toolbarBackground(backgroundColor, for: .navigationBar)
             .toolbar {
                 if !filteredExpenses.isEmpty {
@@ -122,26 +127,39 @@ struct HomeView: View {
                         }
                         .accessibilityLabel(L10n.isZh ? "导出账单" : "Export expenses")
                         .accessibilityHint(L10n.isZh ? "导出当前月份的账单 CSV 文件" : "Exports this month's expenses as a CSV file.")
+                        .disabled(isReadingBesideButtons)
                     }
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
-                    HomeScanButton(controller: scanner, themeColor: themeColor)
+                    let buttonColor = themeColor.opacity(isReadingBesideButtons ? 0.35 : 1)
+                    HomeScanButton(controller: scanner, themeColor: buttonColor)
+                        .disabled(isReadingBesideButtons)
                     Button(action: { expenseSheet = .add }) {
-                        Image(systemName: "plus").font(.system(size: 20, weight: .bold)).foregroundStyle(themeColor)
+                        Image(systemName: "plus").font(.system(size: 20, weight: .bold)).foregroundStyle(buttonColor)
                     }
+                    .disabled(isReadingBesideButtons)
                     .accessibilityLabel(L10n.isZh ? "添加账单" : "Add expense")
                     .accessibilityHint(L10n.isZh ? "手动记录一笔新支出" : "Record a new expense.")
                 }
             }
+            // One sheet for every layout. Moving the form into a page would lose
+            // what was typed when the phone folds.
             .sheet(item: $expenseSheet, onDismiss: openPendingQuickAdd) { sheet in
-                switch sheet {
-                case .add:
-                    AddExpenseView(themeColor: themeColor, onSaved: showMonth)
-                case .review(let draft):
-                    AddExpenseView(themeColor: themeColor, prefilledDraft: draft, onSaved: showMonth)
-                case .edit(let expense):
-                    EditExpenseView(expense: expense, themeColor: themeColor)
+                Group {
+                    switch sheet {
+                    case .add:
+                        AddExpenseView(themeColor: themeColor, prefilledCategory: choice.category,
+                                       prefilledDate: choice.day.map { Date().moved(toDayOf: $0) }, form: form, onSaved: showMonth)
+                    case .review(let draft):
+                        AddExpenseView(themeColor: themeColor, prefilledDraft: draft, form: form, onSaved: showMonth)
+                    case .edit(let expense):
+                        EditExpenseView(expense: expense, themeColor: themeColor, form: form)
+                    }
                 }
+                .modifier(SecondPagePresentation())
+            }
+            .sheet(isPresented: posture == .openFlat ? .constant(false) : $showsMonthPicker) {
+                MonthYearPicker(selection: $homeSelectedMonth, themeColor: themeColor, isPresented: $showsMonthPicker)
             }
             .alert(L10n.deleteExpenseTitle, isPresented: $showDeleteConfirmation) {
                 Button(L10n.cancel, role: .cancel) { expensePendingDeletion = nil }
@@ -155,21 +173,40 @@ struct HomeView: View {
                 Text(deleteErrorMessage)
             }
         }
-        .receiptScanning(scanner, themeColor: themeColor)
+        .receiptScanning(scanner, themeColor: themeColor, progress: .firstPage)
+        .onChange(of: expenseSheet == nil) { _, isClosed in if isClosed { form.close() } }
         .onAppear {
             scanner.onDraft = { draft in
                 guard expenseSheet == nil else { return }
+                form.show(draft, photo: scanner.photo)
                 expenseSheet = .review(draft)
             }
             openPendingQuickAdd()
             openPendingScan()
         }
+        // What is picked belongs to its month, and to two pages.
+        .onChange(of: homeSelectedMonth) { _, _ in choice.clear() }
+        .onChange(of: posture) { _, _ in if posture != .openFlat { choice.clear() } }
         .onChange(of: pendingQuickAdd) { _, _ in openPendingQuickAdd() }
         .onChange(of: pendingScan) { _, _ in openPendingScan() }
         .onChange(of: canOpenQuickAdd) { _, _ in
             openPendingQuickAdd()
             openPendingScan()
         }
+    }
+
+    /// On iPhone Duo the buttons are in a column of their own, which nothing
+    /// covers while a receipt is read.
+    private var isReadingBesideButtons: Bool { DuoFeatures.twoPages && scanner.isReading }
+
+    private func edit(_ expense: Expense) {
+        guard expenseSheet == nil else { return }
+        expenseSheet = .edit(expense)
+    }
+
+    private func confirmDeletion(of expense: Expense) {
+        expensePendingDeletion = expense
+        showDeleteConfirmation = true
     }
 
     /// An expense dated in another month, such as an old receipt, would
@@ -237,6 +274,37 @@ struct HomeView: View {
     }
 }
 
+/// An expense in Home's list: a tap edits it, a swipe deletes it.
+struct HomeExpenseRow: View {
+    let expense: Expense
+    let onEdit: (Expense) -> Void
+    let onDelete: (Expense) -> Void
+
+    var body: some View {
+        Button {
+            onEdit(expense)
+        } label: {
+            ExpenseRowCard(expense: expense)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("transaction-\(expense.id)")
+        .accessibilityHint(L10n.isZh ? "编辑这笔支出" : "Edit this expense")
+        .background(Color(uiColor: .secondarySystemGroupedBackground))
+        .cornerRadius(12)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) {
+                onDelete(expense)
+            } label: { Label(L10n.deleteTransaction, systemImage: "trash") }
+            .tint(.red)
+        }
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+    }
+}
+
 /// The Home toolbar's shortcut: scan first, then review a filled-in expense.
 private struct HomeScanButton: View {
     let controller: ReceiptScanController
@@ -270,7 +338,7 @@ private struct HomeScanButton: View {
 }
 
 // MARK: - First-use path
-private struct HomeEmptyState: View {
+struct HomeEmptyState: View {
     let onAddExpense: () -> Void
     let onOpenSplitBill: () -> Void
 
@@ -312,8 +380,9 @@ private struct HomeEmptyState: View {
 }
 
 // MARK: - Home Header View (UI Optimized)
-struct HomeHeaderView: View {
+struct HomeHeaderView<Extra: View>: View {
     @Binding var currentMonth: Date
+    @Binding var showsMonthPicker: Bool
     let total: Double
     let themeColor: Color
     var isBudgetEnabled: Bool = false
@@ -321,8 +390,15 @@ struct HomeHeaderView: View {
     
     var categoryBudgets: [CategoryBudget] = []
     var monthlyExpenses: [Expense] = []
+    /// On two pages the card fills its page, and the months open beside their
+    /// button.
+    var fillsPage = false
+    /// Not while a form is open beside it: iOS would close the form to show the
+    /// months, and what was typed would be gone.
+    var canPickMonth = true
+    /// More of the month, under the budget.
+    @ViewBuilder var extra: Extra
     
-    @State private var showMonthPicker = false
     let cardBackground = Color(uiColor: .secondarySystemGroupedBackground)
     
     var isRealCurrentMonth: Bool {
@@ -350,9 +426,10 @@ struct HomeHeaderView: View {
                 // 顶部栏
                 HStack {
                     Button(action: {
+                        guard canPickMonth else { return }
                         let generator = UIImpactFeedbackGenerator(style: .light)
                         generator.impactOccurred()
-                        showMonthPicker = true
+                        showsMonthPicker = true
                     }) {
                         HStack(spacing: 6) {
                             Text(monthTitle)
@@ -361,10 +438,16 @@ struct HomeHeaderView: View {
                                 .contentTransition(.numericText())
                             Image(systemName: "chevron.down.circle.fill")
                                 .font(.subheadline)
-                                .foregroundStyle(themeColor.opacity(0.6))
+                                .foregroundStyle(themeColor.opacity(canPickMonth ? 0.6 : 0.2))
                         }
                     }
                     .buttonStyle(.plain)
+                    .allowsHitTesting(canPickMonth)
+                    .accessibilityRespondsToUserInteraction(canPickMonth)
+                    .popover(isPresented: fillsPage ? $showsMonthPicker : .constant(false), arrowEdge: .top) {
+                        MonthYearPicker(selection: $currentMonth, themeColor: themeColor, isPresented: $showsMonthPicker)
+                            .frame(width: 340, height: 400)
+                    }
                     Spacer()
                     if !isRealCurrentMonth {
                         Button(action: {
@@ -483,8 +566,9 @@ struct HomeHeaderView: View {
                 .scrollTargetBehavior(.viewAligned)
                 .padding(.top, 4)
             }
+            extra
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: fillsPage ? .infinity : nil, alignment: .topLeading)
         .padding(24)
         .background {
             RoundedRectangle(cornerRadius: 24)
@@ -502,10 +586,6 @@ struct HomeHeaderView: View {
             @unknown default:
                 break
             }
-        }
-        
-        .sheet(isPresented: $showMonthPicker) {
-            MonthYearPicker(selection: $currentMonth, themeColor: themeColor, isPresented: $showMonthPicker)
         }
     }
     
@@ -552,6 +632,14 @@ struct HomeHeaderView: View {
     var progress: Double { total / max(budgetAmount, 1) }
     var isOverBudget: Bool { total > budgetAmount }
     var progressColor: Color { if progress > 1.0 { return .red }; if progress > 0.8 { return .orange }; return themeColor }
+}
+
+extension HomeHeaderView where Extra == EmptyView {
+    init(currentMonth: Binding<Date>, showsMonthPicker: Binding<Bool>, total: Double, themeColor: Color, isBudgetEnabled: Bool, budgetAmount: Double,
+         categoryBudgets: [CategoryBudget], monthlyExpenses: [Expense]) {
+        self.init(currentMonth: currentMonth, showsMonthPicker: showsMonthPicker, total: total, themeColor: themeColor, isBudgetEnabled: isBudgetEnabled,
+                  budgetAmount: budgetAmount, categoryBudgets: categoryBudgets, monthlyExpenses: monthlyExpenses) { }
+    }
 }
 
 // MARK: - Custom Month Picker Component

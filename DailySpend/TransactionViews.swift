@@ -14,6 +14,8 @@ struct AddExpenseView: View {
     var prefilledDate: Date?
     /// A receipt already read elsewhere, such as from the Home scan button.
     var prefilledDraft: ReceiptDraft?
+    /// The page beside the form on an open iPhone Duo.
+    var form: ExpenseFormLink? = nil
     
     // ✨ 新增：保存成功后的回调
     var onSave: (() -> Void)? = nil
@@ -27,6 +29,10 @@ struct AddExpenseView: View {
     @State private var scanner = ReceiptScanController()
     @State private var appliedDraft: ReceiptDraft?
     @State private var showsDraftBanner = false
+    /// The amount once typing rests, to check it against the receipt.
+    @State private var restingAmount: Money?
+    @State private var sections = FormSection.usual
+    @Environment(\.devicePosture) private var posture
     @State private var hasAppeared = false
     @FocusState private var isInputActive: Bool
     @State private var showsKeyboardButton = false
@@ -50,6 +56,17 @@ struct AddExpenseView: View {
     private var isValidAmount: Bool {
         ExpenseInputValidator.isValidAmount(amount)
     }
+
+    /// On an open iPhone Duo the page beside the form shows the receipt.
+    private var isBesideReceipt: Bool { posture == .openFlat && form?.receipt != nil }
+
+    private enum FormSection: String {
+        case quickEntry, amount, category, details
+
+        static let usual: [FormSection] = [.quickEntry, .amount, .category, .details]
+        /// The amount first, next to the receipt it is checked against.
+        static let besideReceipt: [FormSection] = [.amount, .category, .details, .quickEntry]
+    }
     
     var body: some View {
         NavigationStack {
@@ -57,17 +74,23 @@ struct AddExpenseView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(spacing: 24) {
-                            if showsDraftBanner, let draft = appliedDraft {
-                                ReceiptDraftBanner(draft: draft, context: .expense, themeColor: themeColor) {
+                            if showsDraftBanner, !isBesideReceipt, let draft = appliedDraft {
+                                ReceiptDraftBanner(draft: DuoFeatures.twoPages ? draft.checked(with: restingAmount) : draft, context: .expense, themeColor: themeColor) {
                                     withAnimation { showsDraftBanner = false }
+                                    form?.dismissReceipt()
                                 }
                                 .padding(.horizontal)
                             }
-                            quickEntrySection
-                            amountSection
-                                .id("amount-section")
-                            categorySection
-                            detailsSection
+                            // Each stays the same view in either order, so
+                            // folding the phone loses nothing typed in it.
+                            ForEach(sections, id: \.self) { section in
+                                switch section {
+                                case .quickEntry: quickEntrySection.id("quick-entry")
+                                case .amount: amountSection.id("amount-section")
+                                case .category: categorySection
+                                case .details: detailsSection
+                                }
+                            }
                             Spacer().frame(height: 100)
                         }.padding(.vertical, 20)
                     }
@@ -78,6 +101,16 @@ struct AddExpenseView: View {
                         guard isInputActive, !hasRevealedCategories else { return }
                         hasRevealedCategories = true
                         withAnimation(.snappy) { proxy.scrollTo("amount-section", anchor: .top) }
+                    }
+                    // The result comes and goes above the form when the phone
+                    // folds. The field in use comes back into sight, but not
+                    // before the keyboard rests: that would drag it away.
+                    .onChange(of: isBesideReceipt) { _, _ in
+                        Task {
+                            try? await Task.sleep(for: .milliseconds(700))
+                            guard isInputActive || isQuickEntryFocused else { return }
+                            withAnimation(.snappy) { proxy.scrollTo(isInputActive ? "amount-section" : "quick-entry", anchor: .top) }
+                        }
                     }
                 }
 
@@ -94,6 +127,8 @@ struct AddExpenseView: View {
                     .padding(.horizontal).padding(.top, 12).padding(.bottom, 8)
                 }.background(cardBackground)
             }
+            // The page beside it shows the reading. Cancel still works.
+            .disabled(scanner.isReading && form != nil && posture == .openFlat)
             .navigationTitle(L10n.newExpense)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -112,7 +147,11 @@ struct AddExpenseView: View {
                 // photo picker closes; only the first appearance prefills.
                 guard !hasAppeared else { return }
                 hasAppeared = true
-                scanner.onDraft = { apply($0) }
+                form?.follow(scanner)
+                scanner.onDraft = { draft in
+                    form?.show(draft, photo: scanner.photo)
+                    apply(draft)
+                }
                 if let initialAmount = prefilledAmount, amount == nil { amount = initialAmount }
                 if let initialNote = prefilledNote, note.isEmpty { note = initialNote }
                 if let initialCat = prefilledCategory { category = initialCat }
@@ -133,7 +172,19 @@ struct AddExpenseView: View {
                 }
             }
             .modifier(SettledKeyboardButton(isFocused: isInputActive, isShown: $showsKeyboardButton))
-            .receiptScanning(scanner, themeColor: themeColor)
+            .modifier(ExpenseFormFollower(form: form, category: $category, date: $date, amount: restingAmount))
+            .modifier(FixedFormBar())
+            .receiptScanning(scanner, themeColor: themeColor, progress: form == nil ? .here : .pageBeside)
+            .task(id: amount) {
+                // Half an amount isn't wrong yet.
+                try? await Task.sleep(for: .milliseconds(isInputActive ? 700 : 0))
+                if !Task.isCancelled { restingAmount = amount.map(Money.init) }
+            }
+            .onChange(of: isBesideReceipt, initial: true) { _, isBesideReceipt in
+                // Quick Add would move out of sight under someone's hands.
+                if !isQuickEntryFocused { sections = isBesideReceipt ? FormSection.besideReceipt : FormSection.usual }
+            }
+            .onChange(of: form?.dismissals) { _, _ in withAnimation { showsDraftBanner = false } }
             .alert(L10n.isZh ? "无法保存支出" : "Couldn’t Save Expense", isPresented: $showSaveError) {
                 Button(L10n.ok, role: .cancel) { }
             } message: {
@@ -402,6 +453,7 @@ struct EditExpenseView: View {
     @Environment(\.dismiss) private var dismiss
     var expense: Expense
     var themeColor: Color
+    var form: ExpenseFormLink?
     
     @State private var amount: Double
     @State private var category: String
@@ -421,9 +473,10 @@ struct EditExpenseView: View {
         ExpenseInputValidator.isValidAmount(amount)
     }
     
-    init(expense: Expense, themeColor: Color) {
+    init(expense: Expense, themeColor: Color, form: ExpenseFormLink? = nil) {
         self.expense = expense
         self.themeColor = themeColor
+        self.form = form
         _amount = State(initialValue: expense.normalizedAmount)
         _category = State(initialValue: expense.category)
         _note = State(initialValue: expense.displayNote)
@@ -473,6 +526,8 @@ struct EditExpenseView: View {
                 }
             }
             .modifier(SettledKeyboardButton(isFocused: isInputActive, isShown: $showsKeyboardButton))
+            .modifier(ExpenseFormFollower(form: form, category: $category, date: $date))
+            .modifier(FixedFormBar())
             .background(Color(.systemGroupedBackground))
             .alert(L10n.deleteExpenseTitle, isPresented: $showDeleteConfirmation) {
                 Button(L10n.cancel, role: .cancel) { }
@@ -579,6 +634,22 @@ struct ExpenseAmountField: View {
     @Binding var amount: Double?
     var isFocused: FocusState<Bool>.Binding
     let themeColor: Color
+    @State private var room: CGFloat?
+
+    /// 64, or as much smaller as a long amount needs to stay on the card.
+    static func size(of digits: String, symbol: String, in room: CGFloat?) -> CGFloat {
+        guard let room else { return 64 }
+        func width(_ text: String, _ size: CGFloat, _ weight: UIFont.Weight) -> CGFloat {
+            let font = UIFont.systemFont(ofSize: size, weight: weight)
+            let rounded = font.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: size) }
+            return (text as NSString).size(withAttributes: [.font: rounded ?? font]).width
+        }
+        let left = room - width(symbol, 36, .bold) - 2
+        let needed = width(digits, 64, .heavy)
+        guard needed > left else { return 64 }
+        // With a little room for the cursor.
+        return max(16, (64 * (left - 4) / needed).rounded(.down))
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 2) {
@@ -587,16 +658,19 @@ struct ExpenseAmountField: View {
                 .foregroundStyle(themeColor)
             // Prefilled and finished amounts always show their cents, like
             // every other amount in the app ("222.20", not "222.2").
-            NumberField("0", value: $amount, minimumFractionDigits: 2)
-                .roundedNumFont(size: 64, weight: .heavy)
-                .keyboardType(.decimalPad)
-                .focused(isFocused)
-                .tint(themeColor)
-                .fixedSize()
-                .accessibilityLabel(L10n.amount)
-                .accessibilityIdentifier("expense-amount")
+            NumberField("0", value: $amount, minimumFractionDigits: 2) { digits in
+                .system(size: Self.size(of: digits, symbol: L10n.currencySymbol, in: room), weight: .heavy, design: .rounded)
+            }
+            .keyboardType(.decimalPad)
+            .focused(isFocused)
+            .tint(themeColor)
+            .fixedSize()
+            .accessibilityLabel(L10n.amount)
+            .accessibilityIdentifier("expense-amount")
         }
-        .frame(maxWidth: .infinity)
+        // No wider than the card, whatever is typed.
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
         .padding(.horizontal, 24)
         .contentShape(Rectangle())
         .onTapGesture { isFocused.wrappedValue = true }
