@@ -711,6 +711,95 @@ final class MoneyAndSplitTests: XCTestCase {
         }
     }
 
+    private let noSettings = BackupSettings(isBudgetEnabled: false, budgetAmount: 0, alertThreshold: 0, dailyNotify: false, notifyTime: 0)
+
+    private func backup(of context: ModelContext) throws -> ImportedBackup {
+        ImportedBackup(backup: try decode(AppBackup.data(from: context, settings: noSettings)), isLegacy: false)
+    }
+
+    /// Only one of the two was deleted. The merge brings back that one, and
+    /// doesn't take the one that is left for it.
+    func testMergingBringsBackTheOneOfTwoThatIsMissing() throws {
+        let day = Date(timeIntervalSince1970: 1_700_000_000)
+        for deleted in [10, 12.5] {
+            let context = ModelContext(try makeInMemoryContainer())
+            _ = try insertDoubles(in: context)
+            let whole = try backup(of: context)
+            for expense in try context.fetch(FetchDescriptor<Expense>()) where expense.amount == deleted { context.delete(expense) }
+            try context.save()
+            for _ in 0..<2 {
+                try BackupRestorer.apply(whole, mode: .merge, in: context)
+                XCTAssertEqual(try amounts(in: context), [7, 10, 12.5], "\(deleted) was deleted")
+            }
+        }
+        // Edited on the phone since: still the same expense, and the edit stays.
+        let context = ModelContext(try makeInMemoryContainer()), id = UUID()
+        context.insert(Expense(id: id, amount: 90, category: "Food", note: "Edited", date: day))
+        try context.save()
+        let older = AppBackup(expenses: [ExpenseBackupItem(id: id, amount: 10, category: "Food", note: "Older", date: day)], categoryBudgets: [], settings: nil)
+        try BackupRestorer.apply(ImportedBackup(backup: older, isLegacy: false), mode: .merge, in: context)
+        XCTAssertEqual(try amounts(in: context), [90])
+    }
+
+    /// Doubles, restored on another phone, synced back, and backed up again:
+    /// the file then also holds the ID a second copy would get.
+    func testEveryRecordOfAFileComesBackWhateverThePhoneHolds() throws {
+        let first = ModelContext(try makeInMemoryContainer())
+        let id = try insertDoubles(in: first)
+        let phone = ModelContext(try makeInMemoryContainer())
+        try BackupRestorer.apply(try backup(of: first), mode: .replace, in: phone)
+        let known = try phone.fetch(FetchDescriptor<Expense>()).map(\.id)
+        // iCloud brings two more with the first ID.
+        let day = Date(timeIntervalSince1970: 1_700_000_000)
+        for amount in [20.0, 30] { phone.insert(Expense(id: id, amount: amount, category: "Food", note: "Late \(amount)", date: day)) }
+        try phone.save()
+        let file = try backup(of: phone), all = [7, 10, 12.5, 20, 30]
+        XCTAssertEqual(file.backup.expenses.compactMap(\.amount).sorted(), all)
+
+        for mode in [BackupRestoreMode.replace, .merge] {
+            // Empty, with the first three, with all of them, and with a double.
+            for start in 0..<4 {
+                let context = ModelContext(try makeInMemoryContainer())
+                if start == 1 { try BackupRestorer.apply(try backup(of: first), mode: .replace, in: context) }
+                if start == 2 { try BackupRestorer.apply(file, mode: .replace, in: context) }
+                if start == 3 { _ = known.map { context.insert(Expense(id: $0, amount: 10, category: "Food", note: "Lunch", date: day)) }; try context.save() }
+                for time in 0..<3 {
+                    try BackupRestorer.apply(file, mode: mode, in: context)
+                    let now = try amounts(in: context)
+                    if mode == .replace || start != 3 { XCTAssertEqual(now, all, "\(mode), start \(start), time \(time)") }
+                    if start == 3 { XCTAssertEqual(now.count, all.count, "\(mode), time \(time)") }
+                }
+                XCTAssertEqual(Set(try context.fetch(FetchDescriptor<Expense>()).map(\.id)).count, start == 1 || start == 0 || start == 2 ? all.count : try context.fetchCount(FetchDescriptor<Expense>()))
+            }
+        }
+    }
+
+    /// The first versions saved whatever was typed. One such record must not
+    /// block every backup.
+    func testOddRecordsOfEarlyVersionsDontBlockBackups() throws {
+        let context = ModelContext(try makeInMemoryContainer())
+        for amount in [-5.0, 0, 12] { context.insert(Expense(amount: amount, category: "Food", note: "\(amount)", date: Date())) }
+        for (category, amount) in [("Food", 0.0), (" ", 50), ("Transport", 80)] { context.insert(CategoryBudget(category: category, amount: amount)) }
+        try context.save()
+        let file = try backup(of: context), other = ModelContext(try makeInMemoryContainer())
+        try BackupRestorer.apply(file, mode: .replace, in: other)
+        XCTAssertEqual(try amounts(in: other), [-5, 0, 12])
+        XCTAssertEqual(try other.fetch(FetchDescriptor<CategoryBudget>()).map(\.category), ["Transport"])
+    }
+
+    func testABackupOfManyExpensesStaysQuick() throws {
+        let context = ModelContext(try makeInMemoryContainer())
+        for number in 0..<10_000 { context.insert(Expense(amount: Double(number % 90) + 0.35, category: "Food", note: "Lunch \(number)", date: Date(timeIntervalSince1970: 1_700_000_000 - Double(number) * 3_600))) }
+        try context.save()
+        let start = Date()
+        let file = try backup(of: context)
+        let made = Date().timeIntervalSince(start)
+        try BackupRestorer.apply(file, mode: .merge, in: context)
+        print("10,000 expenses: backup \(made) s, merge \(Date().timeIntervalSince(start) - made) s")
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Expense>()), 10_000)
+        XCTAssertLessThan(made, 20)
+    }
+
     func testReplaceLeavesNoSecondCopyBehind() throws {
         let context = ModelContext(try makeInMemoryContainer())
         let id = try insertDoubles(in: context)
