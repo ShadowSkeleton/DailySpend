@@ -17,40 +17,40 @@ limits (subtitle 30, promotional text 170, What's New 4,000).
 
 ## What's New
 
-**中文** (222 characters)
+**中文** (the owner's own, 230 characters)
 
 ```text
-专为 iPhone Duo 打造。
+专为 iPhone Duo 打造
 
 展开，就多一页。这边选分类，那边看支出。合上手机，正在输入的内容也还在。
 立在桌上，金额朝着大家，按钮在你手边。
 旁边开着别的 App，收据直接拖进来。
 
-每台 iPhone，也都更细心：
-• 加料跟着菜走，点两份就是两份。
-• 现金付款，记的是应付金额，不是递出去的那张钞票。
-• 输入多少，就记多少。
-• 修复了打开“记一笔”时偶尔卡住的问题。
+每台 iPhone 都更细心了：
+- 加料跟着菜走，点两份就是两份。
+- 现金付款，记的是应付金额，不是递出去的那张钞票。
+- 原样保留你填的金额，输入多少就记多少。
+- 修复了打开“记一笔”时偶尔卡住的问题。
 
-按菜识别需要 Apple 智能。保存前，再看一眼金额。
+逐项识别需要 Apple 智能。保存前，再看一眼金额。
 ```
 
-**English** (647 characters)
+**English** (680 characters)
 
 ```text
-Made for iPhone Duo.
+Made for iPhone Duo
 
 Open it, and a second page joins in. Pick a category on one side, see your spending on the other. Close it, and what you were typing is still there.
-Stand it on the table, and the amount faces everyone while the buttons stay at your hand.
+Stand it on the table: the amount faces everyone, and the buttons stay at your hand.
 With another app beside it, drop a receipt right in.
 
-Closer attention, on every iPhone:
-• Add-ons stay with their dish, and two of a dish are two.
-• Paid in cash? The amount due is recorded, not the bill you handed over.
-• The amount you type is the amount saved.
-• Fixed a rare freeze when New Expense opens.
+Every iPhone pays closer attention now:
+- Add-ons stay with their dish, and two of a dish are two.
+- Paid in cash? The amount due is recorded, not the bill you handed over.
+- Your amount stays just as you typed it, and that is what gets saved.
+- Fixed a rare freeze when New Expense opens.
 
-Reading dishes needs Apple Intelligence. Check the amount before you save.
+Reading item by item needs Apple Intelligence. Check the amount before you save.
 ```
 
 ## One sentence for the description
@@ -97,7 +97,7 @@ sizes keep their 2.0 pictures.
 
 - It was tested on Apple's iPhone Duo simulator, not on a real iPhone Duo. Don't
   say or show otherwise until someone has tried it on one.
-- Reading dishes needs Apple Intelligence, which isn't available everywhere.
+- Reading item by item needs Apple Intelligence, which isn't available everywhere.
 - "Receipts are read on this iPhone; pictures are never saved or sent" also
   covers receipts dropped in from another app.
 - Dropping a receipt works on an open iPhone Duo beside another app, not on iPad.
