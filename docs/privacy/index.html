@@ -5,55 +5,61 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>DailySpend Privacy Policy</title>
     <meta name="description" content="Privacy Policy for DailySpend.">
-    <style>
-      :root { color-scheme: light dark; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-      body { margin: 0; background: Canvas; color: CanvasText; }
-      main { max-width: 46rem; margin: 0 auto; padding: 3rem 1.5rem 5rem; }
-      h1 { font-size: clamp(2rem, 8vw, 3.25rem); letter-spacing: -.04em; margin: 0 0 .5rem; }
-      h2 { font-size: 1.35rem; margin-top: 2.5rem; }
-      p, li { font-size: 1rem; line-height: 1.65; }
-      a { color: #007f73; font-weight: 600; }
-      .date { color: GrayText; margin-top: 0; }
-    </style>
+    <link rel="icon" href="../images/site/icon.png">
+    <link rel="apple-touch-icon" href="../images/site/icon.png">
+    <link rel="stylesheet" href="../site.css">
+    <script src="../site.js" defer></script>
   </head>
-  <body>
-    <main>
-      <h1>DailySpend Privacy Policy</h1>
-      <p class="date">Effective October 25, 2026</p>
+  <body class="sheet">
+    <a data-t class="skip" href="#main">Skip to content</a>
+    <header class="band">
+      <div class="wrap"><div class="bar"><a data-h class="name" href="../"><img src="../images/site/icon.png" width="38" height="38" alt="">DailySpend</a><a data-t href="../privacy/" aria-current="page">Privacy</a><a data-t href="../support/">Support</a></div>
+        <h1>DailySpend Privacy Policy</h1>
+        <p class="date">Effective October 25, 2026</p>
+      </div>
+    </header>
+    <main id="main" class="band">
+      <div class="wrap read">
+        <nav aria-label="On this page"><a href="#information-dailyspend-handles">Information DailySpend handles</a><a href="#where-your-data-is-stored">Where your data is stored</a><a href="#receipt-scanning">Receipt scanning</a><a href="#widgets-and-notifications">Widgets and notifications</a><a href="#backups">Backups</a><a href="#your-choices-and-deletion">Your choices and deletion</a><a href="#sharing">Sharing</a><a href="#children">Children</a><a href="#changes">Changes</a><a href="#contact">Contact</a></nav>
+        <article>
+          <p>DailySpend is a free personal spending tracker. It has no advertising, subscriptions, in-app purchases, third-party analytics, or tracking.</p>
 
-      <p>DailySpend is a free personal spending tracker. It has no advertising, subscriptions, in-app purchases, third-party analytics, or tracking.</p>
+          <h2 id="information-dailyspend-handles">Information DailySpend handles</h2>
+          <p>DailySpend stores the expenses, categories, notes, dates, budgets, and recurring-entry settings that you enter. Split-bill calculations stay on your device and are not saved unless you choose to record a share as an expense. This information is used only to provide the app's tracking, budget, insight, widget, backup, and split-bill features.</p>
 
-      <h2>Information DailySpend handles</h2>
-      <p>DailySpend stores the expenses, categories, notes, dates, budgets, and recurring-entry settings that you enter. Split-bill calculations stay on your device and are not saved unless you choose to record a share as an expense. This information is used only to provide the app's tracking, budget, insight, widget, backup, and split-bill features.</p>
+          <h2 id="where-your-data-is-stored">Where your data is stored</h2>
+          <p>Your data is stored in DailySpend's protected app storage on your device. When iCloud is available and enabled for the app, it can sync through your private iCloud database. DailySpend does not provide the developer with access to your private expense history.</p>
+          <p>You can optionally enable App Lock to require device authentication when reopening DailySpend. The app also hides financial records in the app switcher.</p>
 
-      <h2>Where your data is stored</h2>
-      <p>Your data is stored in DailySpend's protected app storage on your device. When iCloud is available and enabled for the app, it can sync through your private iCloud database. DailySpend does not provide the developer with access to your private expense history.</p>
-      <p>You can optionally enable App Lock to require device authentication when reopening DailySpend. The app also hides financial records in the app switcher.</p>
+          <h2 id="receipt-scanning">Receipt scanning</h2>
+          <p>If you choose to scan a receipt, DailySpend reads it from the device camera or a photo you select, using Apple's on-device text recognition. On devices with Apple Intelligence, Apple's on-device language model organizes the store name, date, items, tax, tip, and total so you can review them before saving. DailySpend uses only the on-device model: receipt images and receipt text are never sent to the developer or to any server, and images are not retained after the scan.</p>
 
-      <h2>Receipt scanning</h2>
-      <p>If you choose to scan a receipt, DailySpend reads it from the device camera or a photo you select, using Apple's on-device text recognition. On devices with Apple Intelligence, Apple's on-device language model organizes the store name, date, items, tax, tip, and total so you can review them before saving. DailySpend uses only the on-device model: receipt images and receipt text are never sent to the developer or to any server, and images are not retained after the scan.</p>
+          <h2 id="widgets-and-notifications">Widgets and notifications</h2>
+          <p>DailySpend widgets use a small shared storage area so the app can show spending and budget information. Widget content may be visible wherever you choose to place a widget. Enabling App Lock replaces shared balances with a hidden-amounts state. iOS controls widget refresh timing and may temporarily retain a previously rendered widget; remove the widget for immediate privacy. Optional budget reminders are scheduled locally on your device.</p>
 
-      <h2>Widgets and notifications</h2>
-      <p>DailySpend widgets use a small shared storage area so the app can show spending and budget information. Widget content may be visible wherever you choose to place a widget. Enabling App Lock replaces shared balances with a hidden-amounts state. iOS controls widget refresh timing and may temporarily retain a previously rendered widget; remove the widget for immediate privacy. Optional budget reminders are scheduled locally on your device.</p>
+          <h2 id="backups">Backups</h2>
+          <p>Current DailySpend backup exports are encrypted with a passphrase you choose. DailySpend does not store that passphrase and cannot recover an encrypted backup if you lose it. You control where an exported backup is saved or shared. Earlier JSON backups created by previous versions may be unencrypted and should be kept private.</p>
 
-      <h2>Backups</h2>
-      <p>Current DailySpend backup exports are encrypted with a passphrase you choose. DailySpend does not store that passphrase and cannot recover an encrypted backup if you lose it. You control where an exported backup is saved or shared. Earlier JSON backups created by previous versions may be unencrypted and should be kept private.</p>
+          <h2 id="your-choices-and-deletion">Your choices and deletion</h2>
+          <p>You can delete expenses and category budgets in DailySpend at any time. If you use iCloud, those deletions sync when iCloud is available. Deleting DailySpend removes its local data from that device. DailySpend does not operate user accounts or hold a server-side copy of your personal expense history.</p>
+          <p>Camera and notification access are optional and can be changed at any time in the iOS Settings app. App Lock can be turned on or off in DailySpend’s Privacy settings.</p>
 
-      <h2>Your choices and deletion</h2>
-      <p>You can delete expenses and category budgets in DailySpend at any time. If you use iCloud, those deletions sync when iCloud is available. Deleting DailySpend removes its local data from that device. DailySpend does not operate user accounts or hold a server-side copy of your personal expense history.</p>
-      <p>Camera and notification access are optional and can be changed at any time in the iOS Settings app. App Lock can be turned on or off in DailySpend’s Privacy settings.</p>
+          <h2 id="sharing">Sharing</h2>
+          <p>DailySpend does not sell, rent, or share your personal information for advertising or marketing. Information is only shared when you deliberately use iCloud or an operating-system sharing feature such as exporting a backup or CSV file.</p>
 
-      <h2>Sharing</h2>
-      <p>DailySpend does not sell, rent, or share your personal information for advertising or marketing. Information is only shared when you deliberately use iCloud or an operating-system sharing feature such as exporting a backup or CSV file.</p>
+          <h2 id="children">Children</h2>
+          <p>DailySpend is not directed to children and does not knowingly collect personal information from children.</p>
 
-      <h2>Children</h2>
-      <p>DailySpend is not directed to children and does not knowingly collect personal information from children.</p>
+          <h2 id="changes">Changes</h2>
+          <p>If this policy changes, the effective date on this page will be updated. Material changes will be described in the app or in its release notes.</p>
 
-      <h2>Changes</h2>
-      <p>If this policy changes, the effective date on this page will be updated. Material changes will be described in the app or in its release notes.</p>
-
-      <h2>Contact</h2>
-      <p>For privacy questions or support, email <a href="mailto:jacksonfeng0130@yahoo.com">jacksonfeng0130@yahoo.com</a>.</p>
+          <h2 id="contact">Contact</h2>
+          <p>For privacy questions or support, email <a href="mailto:jacksonfeng0130@yahoo.com">jacksonfeng0130@yahoo.com</a>.</p>
+        </article>
+      </div>
     </main>
+    <footer class="band">
+      <div class="wrap"><span>© 2026 Jingrui Feng</span><a data-t href="../privacy/">Privacy Policy</a><a data-t href="../support/">Support</a><a href="https://apps.apple.com/us/app/dailyspend-spend-split/id6756170183">App Store</a><a data-t href="https://github.com/ShadowSkeleton/DailySpend">Source code</a></div>
+    </footer>
   </body>
 </html>

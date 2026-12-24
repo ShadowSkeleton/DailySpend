@@ -3,26 +3,78 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>DailySpend Support</title>
-    <meta name="description" content="Privacy and support information for DailySpend.">
-    <style>
-      :root { color-scheme: light dark; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-      body { margin: 0; background: Canvas; color: CanvasText; }
-      main { max-width: 42rem; margin: 0 auto; padding: 4rem 1.5rem; }
-      h1 { font-size: clamp(2rem, 8vw, 3.25rem); letter-spacing: -.04em; margin: 0 0 .75rem; }
-      p { font-size: 1.05rem; line-height: 1.6; }
-      a { color: #007f73; font-weight: 600; }
-      ul { padding-left: 1.25rem; line-height: 1.8; }
-    </style>
+    <title>DailySpend</title>
+    <meta name="description" content="A free, privacy-first personal spending tracker.">
+    <link rel="alternate" hreflang="en" href="https://jingruifeng.dev/DailySpend/">
+    <link rel="alternate" hreflang="zh-Hans" href="https://jingruifeng.dev/DailySpend/zh/">
+    <link rel="icon" href="images/site/icon.png">
+    <link rel="apple-touch-icon" href="images/site/icon.png">
+    <link rel="stylesheet" href="site.css">
+    <script src="site.js" defer></script>
+    <meta property="og:title" content="DailySpend">
+    <meta property="og:description" content="A free, privacy-first personal spending tracker.">
+    <meta property="og:image" content="https://jingruifeng.dev/DailySpend/images/readme/header.jpg">
   </head>
   <body>
-    <main>
-      <h1>DailySpend</h1>
-      <p>A free, privacy-first personal spending tracker.</p>
-      <ul>
-        <li><a href="privacy/">Privacy Policy</a></li>
-        <li><a href="support/">Support</a></li>
-      </ul>
+    <a data-t class="skip" href="#main">Skip to content</a>
+    <header class="hero band">
+      <div class="wrap"><div class="bar"><a data-h class="name" href="./"><img src="images/site/icon.png" width="38" height="38" alt="">DailySpend</a><a data-t href="privacy/">Privacy</a><a data-t href="support/">Support</a><a data-t href="zh/" lang="zh-Hans" hreflang="zh-Hans">中文</a></div></div>
+      <div class="wrap top">
+        <div class="say">
+          <h1 data-t><span>Private spending.</span> <span>Fair splitting.</span></h1>
+          <p data-t>DailySpend is a free app for iPhone and iPad. Scan receipts, track what you spend, and split bills with friends.</p>
+          <div class="go"><a data-t class="button" href="https://apps.apple.com/us/app/dailyspend-spend-split/id6756170183">Get it on the App Store</a><a data-t href="privacy/">Privacy Policy</a></div>
+        </div>
+        <div class="show">
+          <div class="phone"><img data-t src="images/site/home.jpg" width="720" height="1566" alt="DailySpend’s Home screen with 305.56 dollars spent this month and a list of recent expenses."></div>
+          <div class="feed"><div class="paper" data-t>
+            <b>What it costs</b>
+            <dl><div><dt>Download</dt><dd>$0.00</dd></div><div><dt>Subscription</dt><dd>$0.00</dd></div><div><dt>In-app purchases</dt><dd>$0.00</dd></div><div><dt>Ads</dt><dd>none</dd></div><div><dt>Tracking</dt><dd>none</dd></div><div><dt>Account</dt><dd>none</dd></div><div class="sum"><dt>Total</dt><dd>$0.00</dd></div></dl>
+          </div></div>
+        </div>
+      </div>
+    </header>
+    <main id="main">
+      <section class="does band">
+        <div class="wrap">
+          <h2 data-t>What it does</h2>
+          <div class="three">
+            <figure><img data-t src="images/site/scan.jpg" width="760" height="746" loading="lazy" alt="A new expense filled in from a receipt, 42.51 dollars."><h3 data-t>Scan a receipt</h3><p data-t>It fills in the store, date, and total. Give it a quick look and save.</p></figure>
+            <figure><img data-t src="images/site/split.jpg" width="760" height="746" loading="lazy" alt="A bill split by item, with names to tap under each dish."><h3 data-t>Split a bill</h3><p data-t>Tap who had what. Tax and tip are split too.</p></figure>
+            <figure><img data-t src="images/site/insights.jpg" width="760" height="746" loading="lazy" alt="Insights: 156 dollars less than this time last month."><h3 data-t>See your month</h3><p data-t>Compare this month with the same days last month.</p></figure>
+          </div>
+          <p class="fine" data-t>The screens show sample data. Reading every item on a receipt needs Apple Intelligence. Other iPhones and iPads read the total.</p>
+        </div>
+      </section>
+      <section class="keep band">
+        <div class="wrap">
+          <div>
+            <h2 data-t>Your data stays with you</h2>
+            <p class="lead" data-t>I can’t see your expenses. Nobody else can either.</p>
+            <p><a data-t href="privacy/">Read the Privacy Policy</a></p>
+          </div>
+          <ul>
+            <li data-t><strong>Read on your device.</strong><span>Photos and text never leave your phone, and the photo is not kept.</span></li>
+            <li data-t><strong>No DailySpend server.</strong><span>Your expenses stay on your device, and in your own iCloud if you turn it on.</span></li>
+            <li data-t><strong>Locked with your passphrase.</strong><span>Backups are encrypted, and the app never stores your passphrase, so I can’t recover it for you.</span></li>
+            <li data-t><strong>No bank connections.</strong><span>It only does the math. It never links to your bank or moves money.</span></li>
+            <li data-t><strong>Public code.</strong><span>Anyone can read it on <a href="https://github.com/ShadowSkeleton/DailySpend">GitHub</a>.</span></li>
+          </ul>
+        </div>
+      </section>
+      <section class="maker band">
+        <div class="wrap">
+          <img src="images/site/icon.png" width="168" height="168" alt="">
+          <div>
+            <h2 data-t>Who makes DailySpend</h2>
+            <p data-t>I’m Jingrui Feng, an independent developer. I design and build DailySpend by myself. I started it because I just wanted a quick way to log a receipt and split dinner with friends, without making an account, seeing ads, or paying a monthly fee just to track my own spending. Keeping it simple and private took extra work, especially when shortcuts were tempting, but I didn’t want to give that up. It’s free because I think everyday tools should just be useful. I hope it feels quiet, fast, and easy to trust.</p>
+            <div class="links"><a href="mailto:jacksonfeng0130@yahoo.com?subject=DailySpend">jacksonfeng0130@yahoo.com</a><a data-t href="https://jingruifeng.dev/">More about me</a></div>
+          </div>
+        </div>
+      </section>
     </main>
+    <footer class="band">
+      <div class="wrap"><span>© 2026 Jingrui Feng</span><a data-t href="privacy/">Privacy Policy</a><a data-t href="support/">Support</a><a href="https://apps.apple.com/us/app/dailyspend-spend-split/id6756170183">App Store</a><a data-t href="https://github.com/ShadowSkeleton/DailySpend">Source code</a></div>
+    </footer>
   </body>
 </html>

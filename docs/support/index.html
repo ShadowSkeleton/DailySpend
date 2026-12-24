@@ -5,21 +5,36 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>DailySpend Support</title>
     <meta name="description" content="Support for DailySpend.">
-    <style>
-      :root { color-scheme: light dark; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-      body { margin: 0; background: Canvas; color: CanvasText; }
-      main { max-width: 42rem; margin: 0 auto; padding: 4rem 1.5rem; }
-      h1 { font-size: clamp(2rem, 8vw, 3.25rem); letter-spacing: -.04em; margin: 0 0 .75rem; }
-      p { font-size: 1.05rem; line-height: 1.6; }
-      a { color: #007f73; font-weight: 600; }
-    </style>
+    <link rel="alternate" hreflang="en" href="https://jingruifeng.dev/DailySpend/support/">
+    <link rel="alternate" hreflang="zh-Hans" href="https://jingruifeng.dev/DailySpend/zh/support/">
+    <link rel="icon" href="../images/site/icon.png">
+    <link rel="apple-touch-icon" href="../images/site/icon.png">
+    <link rel="stylesheet" href="../site.css">
+    <script src="../site.js" defer></script>
   </head>
-  <body>
-    <main>
-      <h1>DailySpend Support</h1>
-      <p>For help, bug reports, or feedback, email <a href="mailto:jacksonfeng0130@yahoo.com">jacksonfeng0130@yahoo.com</a>.</p>
-      <p>When reporting a problem, please include your DailySpend version, device model, iOS version, and a short description. Do not send receipts, backups, or other financial information unless it is necessary and you are comfortable sharing it.</p>
-      <p><a href="../privacy/">Read the Privacy Policy</a></p>
+  <body class="sheet">
+    <a data-t class="skip" href="#main">Skip to content</a>
+    <header class="band">
+      <div class="wrap"><div class="bar"><a data-h class="name" href="../"><img src="../images/site/icon.png" width="38" height="38" alt="">DailySpend</a><a data-t href="../privacy/">Privacy</a><a data-t href="../support/" aria-current="page">Support</a><a data-t href="../zh/support/" lang="zh-Hans" hreflang="zh-Hans">中文</a></div>
+        <h1 data-t>DailySpend Support</h1>
+        <p class="date" data-t>Your email goes straight to me, the person who makes the app.</p>
+      </div>
+    </header>
+    <main id="main" class="band">
+      <div class="wrap"><div class="help">
+        <p data-t>For help, bug reports, or feedback, email <a href="mailto:jacksonfeng0130@yahoo.com">jacksonfeng0130@yahoo.com</a>.</p>
+        <p data-t>When reporting a problem, please include your DailySpend version, device model, iOS version, and a short description. Do not send receipts, backups, or other financial information unless it is necessary and you are comfortable sharing it.</p>
+        <div class="go"><a data-t class="button" href="mailto:jacksonfeng0130@yahoo.com?subject=DailySpend%20Support">Write an email</a></div>
+        <h2 data-t>Quick answers</h2>
+        <details><summary data-t>A receipt was read wrong.</summary><p data-t>Scan the whole receipt again, flat and in good light. You can change every field before you save, or edit the expense later.</p></details>
+        <details><summary data-t>Is iCloud a backup?</summary><p data-t>No. If you delete something, it is deleted there too. To keep a copy, go to Settings in the app and choose Create Encrypted Backup.</p></details>
+        <details><summary data-t>I lost my backup passphrase.</summary><p data-t>The app never stores it, so it can’t be recovered. If your expenses are still in the app, just make a new backup.</p></details>
+        <details><summary data-t>My widget still shows amounts after I turned on App Lock.</summary><p data-t>iOS decides when a widget refreshes. To hide the amounts right away, remove the widget.</p></details>
+        <p class="last"><a data-t href="../privacy/">Read the Privacy Policy</a></p>
+      </div></div>
     </main>
+    <footer class="band">
+      <div class="wrap"><span>© 2026 Jingrui Feng</span><a data-t href="../privacy/">Privacy Policy</a><a data-t href="../support/">Support</a><a href="https://apps.apple.com/us/app/dailyspend-spend-split/id6756170183">App Store</a><a data-t href="https://github.com/ShadowSkeleton/DailySpend">Source code</a></div>
+    </footer>
   </body>
 </html>
