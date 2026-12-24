@@ -111,6 +111,62 @@ final class DuoOpeningTests: XCTestCase {
         }
     }
 
+    // MARK: The motion
+
+    @MainActor
+    private func open(_ motion: DuoOpeningMotion, isActive: Bool = true, isLocked: Bool = false, isStill: Bool = false) {
+        motion.hingeMoved(to: 100, isClosed: true)
+        motion.postureChanged(from: .compact, to: .openFlat, isActive: isActive, isLocked: isLocked, isStill: isStill)
+    }
+
+    @MainActor
+    func testTheMotionGoesForwardAndEnds() async throws {
+        for isStill in [false, true] {
+            let motion = DuoOpeningMotion()
+            XCTAssertEqual(motion.progress, 1)
+            open(motion, isStill: isStill)
+            XCTAssertTrue(motion.isPlaying)
+            XCTAssertEqual(motion.progress, 0, "The first frame of the new layout")
+            motion.hingeMoved(to: 180, isClosed: false)
+            var last = 0.0
+            for _ in 0..<150 where motion.isPlaying {
+                try await Task.sleep(for: .milliseconds(20))
+                XCTAssertGreaterThanOrEqual(motion.progress, last)
+                last = motion.progress
+            }
+            XCTAssertFalse(motion.isPlaying)
+            XCTAssertEqual(motion.progress, 1)
+        }
+    }
+
+    @MainActor
+    func testATapOrClosingEndsTheMotionAtOnce() {
+        let motion = DuoOpeningMotion()
+        open(motion)
+        motion.finish()
+        XCTAssertFalse(motion.isPlaying)
+        XCTAssertEqual(motion.progress, 1)
+        open(motion)
+        motion.postureChanged(from: .openFlat, to: .compact, isActive: true, isLocked: false, isStill: false)
+        XCTAssertFalse(motion.isPlaying)
+        XCTAssertEqual(motion.progress, 1)
+    }
+
+    @MainActor
+    func testTheMotionStaysAwayWhenItShould() {
+        let motion = DuoOpeningMotion()
+        motion.postureChanged(from: .compact, to: .openFlat, isActive: true, isLocked: false, isStill: false)
+        XCTAssertFalse(motion.isPlaying, "Started with the phone open")
+        open(motion, isLocked: true)
+        XCTAssertFalse(motion.isPlaying)
+        open(motion, isActive: false)
+        XCTAssertFalse(motion.isPlaying)
+        motion.isReadingReceipt = true
+        open(motion)
+        XCTAssertFalse(motion.isPlaying)
+        XCTAssertEqual(motion.progress, 1)
+    }
+
     // MARK: The ring
 
     /// When all is still, the real chart takes the place of the shapes. Nobody

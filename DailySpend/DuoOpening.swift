@@ -130,14 +130,17 @@ final class DuoOpeningMotion {
     /// With Reduce Motion one short fade takes the place of all of it.
     @ObservationIgnored private var isStill = false
     @ObservationIgnored private var lastClosed = -TimeInterval.infinity
-    @ObservationIgnored private var watch: Task<Void, Never>?
+    /// One spring for all pieces, moved on by the screen's own clock. With an
+    /// animation of their own, cards in a list drift apart.
+    @ObservationIgnored private var velocity = 0.0
+    @ObservationIgnored private var clock: DisplayClock?
 
     private var now: TimeInterval { CACurrentMediaTime() }
 
     func hingeMoved(to angle: Double, isClosed: Bool) {
         self.angle = angle
         if isClosed { lastClosed = now }
-        if opening.move(to: angle, at: now), !isStill { go() }
+        _ = opening.move(to: angle, at: now)
     }
 
     /// Belongs to the same update as the new layout: its first frame is already
@@ -151,45 +154,59 @@ final class DuoOpeningMotion {
         guard DuoOpening.Conditions(wasClosed: now - lastClosed < 0.6, isActive: isActive, isLocked: isLocked, isCovered: isCovered).allowsAnimation else { return }
         opening.start(at: now, angle: angle)
         self.isStill = isStill
-        set(0)
+        progress = 0
+        velocity = 0
         isPlaying = true
-        watch?.cancel()
-        watch = Task {
-            // The first frame has to be seen before it moves.
-            try? await Task.sleep(for: .milliseconds(17))
-            if isStill {
-                withAnimation(.easeInOut(duration: 0.2)) { progress = 1 }
-            } else {
-                go()
-            }
-            while !Task.isCancelled, opening.phase != .still {
-                try? await Task.sleep(for: .milliseconds(30))
-                guard !Task.isCancelled else { return }
-                if opening.check(at: now), !isStill { go() }
-            }
-            if !Task.isCancelled { finish() }
-        }
+        clock?.stop()
+        clock = DisplayClock { [weak self] in self?.step($0) }
     }
 
     /// At once, and from then on everything is as if nothing had moved.
     func finish() {
         guard isPlaying else { return }
-        watch?.cancel()
-        watch = nil
+        clock?.stop()
+        clock = nil
         opening.end()
-        set(1)
+        progress = 1
         isPlaying = false
     }
 
-    private func go() {
-        withAnimation(.spring(duration: opening.duration(at: now), bounce: 0.05)) { progress = opening.goal }
+    private func step(_ time: TimeInterval) {
+        _ = opening.check(at: now)
+        guard opening.phase != .still else { return finish() }
+        // A frame that came late must not make it jump.
+        let time = min(time, 1 / 30)
+        if isStill {
+            progress = min(1, progress + time / 0.2)
+        } else {
+            var value = progress
+            Spring(duration: opening.duration(at: now), bounce: 0.05).update(value: &value, velocity: &velocity, target: opening.goal, deltaTime: time)
+            // Never backward, whatever a spring does.
+            progress = max(progress, value)
+        }
+    }
+}
+
+/// Calls once for every frame of the screen, with the time since the last.
+@MainActor
+private final class DisplayClock: NSObject {
+    private var link: CADisplayLink?
+    private let onFrame: (TimeInterval) -> Void
+
+    init(onFrame: @escaping (TimeInterval) -> Void) {
+        self.onFrame = onFrame
+        super.init()
+        let link = CADisplayLink(target: self, selector: #selector(frame))
+        link.add(to: .main, forMode: .common)
+        self.link = link
     }
 
-    private func set(_ value: Double) {
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) { progress = value }
+    func stop() {
+        link?.invalidate()
+        link = nil
     }
+
+    @objc private func frame(_ link: CADisplayLink) { onFrame(link.targetTimestamp - link.timestamp) }
 }
 
 /// Listens to the hinge. Only iPhone Duo has one.
