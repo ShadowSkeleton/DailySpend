@@ -4,7 +4,7 @@
 {
   const all = (s, r = document) => [...r.querySelectorAll(s)];
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  const LEAVE = 'cubic-bezier(.4,0,.6,1)', ARRIVE = 'cubic-bezier(.28,.11,.32,1)', FEED = 'cubic-bezier(.33,.02,.18,1)';
+  const LEAVE = 'cubic-bezier(.4,0,.6,1)', ARRIVE = 'cubic-bezier(.28,.11,.32,1)';
   const seen = e => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width > 0; };
   const over = a => a.finished.catch(() => {});
 
@@ -38,19 +38,6 @@
     img.src = src;
     await img.decode().catch(() => {});
     top.remove();
-  };
-
-  // The old receipt drops away while the new one comes out of the printer.
-  const print = (paper, to) => {
-    const old = paper.cloneNode(true);
-    old.removeAttribute('data-t');
-    old.style.animation = 'none';
-    paper.parentNode.append(old);
-    Object.assign(old.style, { position: 'absolute', inset: '0 0 auto 0' });
-    paper.innerHTML = to.innerHTML;
-    paper.style.animation = 'none';
-    over(old.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(64px) rotate(5deg)' }], { duration: 380, easing: LEAVE, fill: 'both' })).then(() => old.remove());
-    return over(paper.animate([{ transform: 'translateY(-104%)' }, { transform: 'none' }], { duration: 950, delay: 160, easing: FEED, fill: 'backwards' }));
   };
 
   // Each line changes by itself, one shortly after the other, so the page is
@@ -88,7 +75,7 @@
       } else if (!p.shown || !p.e.matches('[data-t]')) {
         take(p.e, p.to);
       } else {
-        work.push(p.e.matches('.paper') ? print(p.e, p.to) : line(p.e, p.to, lang, Math.min(n++ * 26, 260)));
+        work.push(line(p.e, p.to, lang, Math.min(n++ * 26, 260)));
       }
     }
     shown = new URL(url).pathname;
@@ -118,6 +105,27 @@
   // Back and Forward, too. A jump within the page is none of this.
   addEventListener('popstate', () => { if (!busy && location.pathname !== shown) change(location.href, false); });
   ready();
+
+  // Every price falls to zero the first time it comes into view.
+  const fall = (dd, delay) => {
+    const end = dd.textContent, sign = end.slice(0, -1), start = performance.now() + delay;
+    const step = now => {
+      // The language has changed meanwhile, and another number is here.
+      if (!dd.isConnected) return;
+      const t = Math.min(Math.max((now - start) / 1100, 0), 1);
+      dd.textContent = t < 1 ? sign + Math.ceil(9 * (1 - t) ** 2.2) : end;
+      if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
+  const prices = document.querySelector('.free dl');
+  if (prices && !calm.matches && 'IntersectionObserver' in window) {
+    new IntersectionObserver(([{ isIntersecting }], me) => {
+      if (!isIntersecting) return;
+      me.disconnect();
+      all('dd', prices).forEach((dd, i) => fall(dd, 110 * i));
+    }, { threshold: .35 }).observe(prices);
+  }
 
   // Further down, things rise into place the first time they come into view.
   if (!calm.matches && 'IntersectionObserver' in window) {
