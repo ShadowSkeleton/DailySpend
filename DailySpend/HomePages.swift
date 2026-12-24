@@ -138,7 +138,7 @@ struct SecondPagePresentation: ViewModifier {
 
     /// The second page with the column of buttons beside it, less the space
     /// iOS keeps around a sheet. Both pages are as wide as the fold is far in.
-    static func size(beside fold: DeviceFold) -> CGSize {
+    nonisolated static func size(beside fold: DeviceFold) -> CGSize {
         CGSize(width: fold.middle - 16, height: fold.frame.height - 16)
     }
 
@@ -436,6 +436,7 @@ private struct HomeExpensesPage: View {
                 .frame(maxHeight: .infinity)
                 .opensAsPage()
         } else {
+            let places = places
             VStack(spacing: 8) {
                 HomeExpensesTitle(month: month, total: shown.reduce(Money.zero) { $0 + $1.money }, choice: $choice, themeColor: themeColor)
                     .opensGently(from: 0, to: 0.5)

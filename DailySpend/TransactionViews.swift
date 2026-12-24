@@ -627,15 +627,10 @@ struct EditExpenseView: View {
     
     private func saveChanges() {
         guard isValidAmount else { return }
-        let isFrequencyChanged = expense.safeFrequency != frequency
-        let isDateChanged = !Calendar.current.isDate(expense.date, inSameDayAs: date)
-        if isFrequencyChanged || isDateChanged { expense.lastProcessedDate = nil }
-        
         expense.setAmount(amount)
         expense.category = category
         expense.note = note
-        expense.date = date
-        expense.frequency = frequency
+        expense.reschedule(to: date, frequency: frequency)
         
         do {
             try modelContext.save()

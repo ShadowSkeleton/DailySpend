@@ -200,6 +200,39 @@ final class DailySpendUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["-$42.51"].waitForExistence(timeout: 2), "Nothing is saved without Save")
     }
 
+    /// Someone in the middle of an expense asks Control Center for a scan. It
+    /// starts when their form is closed, and not some time later by itself.
+    @MainActor
+    func testAScanAskedForDuringAFormStartsAfterIt() throws {
+        app.terminate()
+        app.launchArguments += ["-ui-test-receipt"]
+        app.launch()
+        app.buttons["Add expense"].tap()
+        XCTAssertTrue(app.navigationBars["New Expense"].waitForExistence(timeout: patience))
+        XCUIDevice.shared.system.open(URL(string: "dailyspend://scan")!)
+        XCTAssertFalse(app.descendants(matching: .any)["receipt-draft-banner"].waitForExistence(timeout: 2), "The open form stays")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["receipt-draft-banner"].waitForExistence(timeout: patience))
+    }
+
+    /// With Settings > Number Format set to 1.234,56, a scan fills in a total
+    /// that Quick Split can read back.
+    @MainActor
+    func testQuickSplitTakesAScanWithAnotherNumberFormat() throws {
+        app.terminate()
+        app.launchArguments += ["-ui-test-receipt", "-AppleICUNumberSymbols", "{0 = \",\"; 1 = \".\"; 10 = \",\"; 17 = \".\";}"]
+        app.launch()
+        navigationButton(named: "Split Bill").tap()
+        let scan = app.buttons["scan-receipt"].firstMatch
+        XCTAssertTrue(scan.waitForExistence(timeout: patience))
+        scan.tap()
+        if app.buttons["Choose from Photos"].waitForExistence(timeout: 1) { app.buttons["Choose from Photos"].tap() }
+        let total = app.textFields["total-bill-amount"]
+        let filled = expectation(for: NSPredicate(format: "value == %@", "42,51"), evaluatedWith: total)
+        wait(for: [filled], timeout: patience)
+        XCTAssertTrue(app.buttons["Record My Share"].isEnabled)
+    }
+
     /// Typing in a split puts the hide-keyboard button in the navigation bar,
     /// as New Expense does; nothing floats over the keyboard.
     @MainActor
@@ -853,8 +886,13 @@ final class DailySpendUITests: XCTestCase {
         for _ in 0..<4 where !tax.isHittable { app.scrollViews.firstMatch.swipeUp() }
         check(tax, "Tax")
         app.buttons["tip-custom"].tap()
-        app.segmentedControls["custom-tip-type"].buttons.element(boundBy: 1).tap()
-        check(app.textFields["Fixed tip amount"], "Fixed tip")
+        // While the keyboard goes, a slow Mac can miss the first tap.
+        let fixed = app.textFields["Fixed tip amount"]
+        for _ in 0..<3 where !fixed.exists {
+            app.segmentedControls["custom-tip-type"].buttons.element(boundBy: 1).tap()
+            _ = fixed.waitForExistence(timeout: 5)
+        }
+        check(fixed, "Fixed tip")
         app.segmentedControls["custom-tip-type"].buttons.element(boundBy: 0).tap()
         let percentage = app.textFields["Tip percentage"]
         percentage.tap()

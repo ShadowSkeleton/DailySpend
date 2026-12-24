@@ -27,6 +27,21 @@ for anyone coming from 2.0: neither was released on its own.
 
 ### Fixed, on every iPhone
 
+- Changing the date of a repeating expense made every entry since then a second
+  time: a rent moved from the 15th to the 16th doubled the whole year. Now what is
+  there stays, and only what comes next changes. The same goes for changing how
+  often it repeats, and for turning it off and on again.
+- After a trip to another time zone, a monthly expense could be added twice for
+  the same month.
+- Share Receipt in By Item left out an item that was typed but not added with +
+  yet, though the bill counted it.
+- A scan asked for from Control Center or Siri while a form was open never
+  started. It starts when the form is closed.
+- Cancelling while a photo was still loading said it couldn't be opened.
+- Quick Split couldn't read the total of a scan when Number Format in iOS
+  Settings differs from the region's.
+- Siri takes no amount that New Expense wouldn't.
+- With thousands of expenses, Home and Insights react faster.
 - Saving a backup could hang when Files was closed and opened again within the
   same minute. Every backup now has a name of its own.
 - Some backups were saved but couldn't be restored: with two limits for one

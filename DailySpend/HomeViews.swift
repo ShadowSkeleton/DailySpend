@@ -47,13 +47,15 @@ struct HomeView: View {
     @AppStorage("budgetAmount") private var budgetAmount = 0.0
     
     var body: some View {
+        // Looked for once: with years of expenses, each look takes its time.
+        let shown = filteredExpenses
         NavigationStack {
             ZStack {
                 backgroundColor.ignoresSafeArea()
                 if posture == .openFlat {
                     HomePages(
                         month: $homeSelectedMonth,
-                        expenses: filteredExpenses,
+                        expenses: shown,
                         choice: $choice,
                         form: expenseSheet == nil ? nil : form,
                         scanner: scanner,
@@ -74,12 +76,12 @@ struct HomeView: View {
                             HomeHeaderView(
                                 currentMonth: $homeSelectedMonth,
                                 showsMonthPicker: $showsMonthPicker,
-                                total: currentMonthTotal,
+                                total: shown.reduce(0) { $0 + $1.normalizedAmount },
                                 themeColor: themeColor,
                                 isBudgetEnabled: isBudgetEnabled,
                                 budgetAmount: budgetAmount,
                                 categoryBudgets: categoryBudgets,
-                                monthlyExpenses: filteredExpenses
+                                monthlyExpenses: shown
                             )
                             .listRowInsets(EdgeInsets())
                             .listRowBackground(Color.clear)
@@ -88,7 +90,7 @@ struct HomeView: View {
                         }
                     
                         // MARK: - Transaction List Section
-                        if filteredExpenses.isEmpty {
+                        if shown.isEmpty {
                             HomeEmptyState(
                                 onAddExpense: add,
                                 onOpenSplitBill: onOpenSplitBill
@@ -111,7 +113,7 @@ struct HomeView: View {
                                 .font(.headline)
                                 .foregroundStyle(.secondary)
                             ) {
-                                ForEach(filteredExpenses) { expense in
+                                ForEach(shown) { expense in
                                     HomeExpenseRow(expense: expense, onEdit: edit, onDelete: confirmDeletion)
                                 }
                             }
@@ -127,9 +129,9 @@ struct HomeView: View {
             .navigationTitle(posture == .openFlat ? "" : "DailySpend")
             .toolbarBackground(backgroundColor, for: .navigationBar)
             .toolbar {
-                if !filteredExpenses.isEmpty {
+                if !shown.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
-                        ShareLink(item: generateCSV(), preview: SharePreview("DailySpend Data.csv", image: Image(systemName: "tablecells"))) {
+                        ShareLink(item: generateCSV(of: shown), preview: SharePreview("DailySpend Data.csv", image: Image(systemName: "tablecells"))) {
                             Image(systemName: "square.and.arrow.up")
                         }
                         .accessibilityLabel(L10n.isZh ? "导出账单" : "Export expenses")
@@ -151,7 +153,7 @@ struct HomeView: View {
             }
             // One sheet for every layout. Moving the form into a page would lose
             // what was typed when the phone folds.
-            .sheet(item: $expenseSheet, onDismiss: openPendingQuickAdd) { sheet in
+            .sheet(item: $expenseSheet, onDismiss: openWhatWaited) { sheet in
                 Group {
                     switch sheet {
                     case .add:
@@ -250,6 +252,12 @@ struct HomeView: View {
         pendingQuickAdd = false
     }
     
+    /// What was asked for while a form was open.
+    private func openWhatWaited() {
+        openPendingQuickAdd()
+        openPendingScan()
+    }
+
     /// Starts a scan asked for from Siri or Control Center, once Home is
     /// showing, unlocked, and not already presenting something.
     private func openPendingScan() {
@@ -261,10 +269,6 @@ struct HomeView: View {
     var filteredExpenses: [Expense] {
         let calendar = Calendar.current
         return expenses.filter { calendar.isDate($0.date, equalTo: homeSelectedMonth, toGranularity: .month) }
-    }
-    
-    var currentMonthTotal: Double {
-        filteredExpenses.reduce(0) { $0 + $1.normalizedAmount }
     }
     
     private func deletePendingExpense() {
@@ -280,10 +284,10 @@ struct HomeView: View {
         }
     }
     
-    private func generateCSV() -> CSVDocument {
+    private func generateCSV(of expenses: [Expense]) -> CSVDocument {
         var csvString = CSVDocument.row(["Date", "Category", "Amount", "Note"])
         let dateFormatter = ISO8601DateFormatter()
-        for expense in filteredExpenses {
+        for expense in expenses {
             csvString.append(CSVDocument.row([
                 dateFormatter.string(from: expense.date), L10n.categoryName(expense.category),
                 String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), expense.normalizedAmount),

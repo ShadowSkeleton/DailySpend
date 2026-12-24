@@ -219,11 +219,12 @@ struct NumberField: View {
     /// `NumberFormatter` follows Settings > Number Format, like the keypad and
     /// `number(from:)`; `.formatted` doesn't, and "57.50" could be read back as
     /// 5,750.
-    nonisolated static func text(for number: Double?, minimumFractionDigits: Int = 0, locale: Locale = .autoupdatingCurrent) -> String {
+    nonisolated static func text(for number: Double?, minimumFractionDigits: Int = 0, isGrouped: Bool = true, locale: Locale = .autoupdatingCurrent) -> String {
         guard let number else { return "" }
         let formatter = NumberFormatter()
         formatter.locale = locale
         formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = isGrouped
         formatter.minimumFractionDigits = minimumFractionDigits
         formatter.maximumFractionDigits = 2
         return formatter.string(from: NSNumber(value: number)) ?? ""
