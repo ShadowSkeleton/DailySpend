@@ -26,6 +26,9 @@ struct ContentView: View {
     @State private var isAuthenticating = false
     @State private var unlockErrorMessage: String?
     @State private var canDisableAppLock = false
+    @State private var lockPrompt = AppLockPrompt()
+    /// Known a moment after the app starts, and then for good.
+    @State private var isDuo = false
     /// The one-time 2.0 tour, while it is showing.
     @State private var tourKind: WhatsNew.Kind?
     /// Set when Siri, a widget, or a control opened the app for a task; the
@@ -54,7 +57,8 @@ struct ContentView: View {
             presentTourIfNeeded()
         }
         .onChange(of: isLocked) { _, _ in presentTourIfNeeded() }
-        .readsDevicePosture()
+        .onChange(of: isDuo) { _, _ in presentTourIfNeeded() }
+        .readsDevicePosture(onDuo: { isDuo = true }) { (isActive: scenePhase == .active && tourKind == nil, isLocked: isAppLockEnabled && isLocked) }
     }
 
     private var tabs: some View {
@@ -89,12 +93,7 @@ struct ContentView: View {
             .tag(2)
             
             // 4. 设置
-            NavigationStack {
-                ZStack {
-                    backgroundColor.ignoresSafeArea()
-                    SettingsView(themeColor: themeColor)
-                }
-            }
+            SettingsTab(themeColor: themeColor)
             .tabItem { Label(L10n.settings, systemImage: "gearshape.fill") }
             .tag(3)
         }
@@ -102,23 +101,28 @@ struct ContentView: View {
         // A visual shield alone is not enough: keep VoiceOver from reaching
         // financial values behind App Lock as well.
         .accessibilityHidden(isAppLockEnabled && isLocked)
+        .environment(\.isAppLocked, isAppLockEnabled && isLocked)
         // Never leave transaction content visible in the app switcher. If a
         // person chooses App Lock, require their device authentication again
         // whenever DailySpend becomes active.
         .background {
             SceneProtectionWindow(isPresented: scenePhase != .active || (isAppLockEnabled && isLocked)) {
-                if scenePhase != .active {
-                    PrivacyShieldView()
-                } else {
-                    AppLockView(
-                        themeColor: themeColor,
-                        isAuthenticating: isAuthenticating,
-                        errorMessage: unlockErrorMessage,
-                        canDisableAppLock: canDisableAppLock,
-                        unlock: unlockIfNeeded,
-                        disableAppLock: disableAppLock
-                    )
+                Group {
+                    if scenePhase != .active {
+                        PrivacyShieldView()
+                    } else {
+                        AppLockView(
+                            themeColor: themeColor,
+                            isAuthenticating: isAuthenticating,
+                            errorMessage: unlockErrorMessage,
+                            canDisableAppLock: canDisableAppLock,
+                            unlock: unlockIfNeeded,
+                            disableAppLock: disableAppLock
+                        )
+                    }
                 }
+                // A window of its own has to find out for itself.
+                .readsDevicePosture()
             }
         }
         .onAppear {
@@ -146,17 +150,21 @@ struct ContentView: View {
             isLocked = isEnabled
             unlockErrorMessage = nil
             canDisableAppLock = false
+            lockPrompt = AppLockPrompt()
             if isEnabled { unlockIfNeeded() }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 syncWidgetNow()
-                unlockIfNeeded()
+                if lockPrompt.asksByItself { unlockIfNeeded() }
                 presentTourIfNeeded()
             } else {
                 syncWidgetNow()
                 if isAppLockEnabled { isLocked = true }
-                if phase == .background { deferTour = false }
+                if phase == .background {
+                    deferTour = false
+                    lockPrompt.appLeft()
+                }
             }
         }
         .onOpenURL { url in
@@ -212,13 +220,13 @@ struct ContentView: View {
         guard tourKind == nil, !tourShownThisLaunch, !deferTour,
               scenePhase == .active, !(isAppLockEnabled && isLocked),
               router.pendingAction == nil, !pendingQuickAdd, !pendingScan,
-              WhatsNew.needsTour() else { return }
+              let kind = WhatsNew.tour(isDuo: isDuo, expenseCount: expenses.count) else { return }
         tourShownThisLaunch = true
-        tourKind = WhatsNew.kind(expenseCount: expenses.count)
+        tourKind = kind
     }
 
     private func finishTour() {
-        WhatsNew.markSeen()
+        WhatsNew.markSeen(isDuo: isDuo)
         tourKind = nil
     }
 
@@ -280,6 +288,7 @@ struct ContentView: View {
         ) { success, error in
             DispatchQueue.main.async {
                 isAuthenticating = false
+                lockPrompt.ended(success: success, isInterrupted: [.systemCancel, .appCancel].contains((error as? LAError)?.code))
                 if success {
                     isLocked = false
                     canDisableAppLock = false
@@ -300,6 +309,20 @@ struct ContentView: View {
     }
 }
 
+/// App Lock asks by itself when DailySpend comes to the front. Closing iOS's
+/// passcode sheet looks like coming to the front, too, so the sheet used to
+/// return at once. After a "no" it waits for a tap on Unlock, or until the app
+/// was really left. The app stays locked all the while.
+struct AppLockPrompt: Equatable {
+    private(set) var asksByItself = true
+
+    /// Leaving the app while Face ID is asking interrupts it. That is no "no".
+    mutating func ended(success: Bool, isInterrupted: Bool = false) {
+        if !isInterrupted { asksByItself = success }
+    }
+    mutating func appLeft() { asksByItself = true }
+}
+
 private struct ExpenseWidgetValue: Equatable {
     let id: UUID
     let date: Date
@@ -318,6 +341,7 @@ private struct PrivacyShieldView: View {
                     .font(.headline)
             }
             .foregroundStyle(.secondary)
+            .modifier(CenteredOnScreen())
         }
         .accessibilityHidden(true)
     }
@@ -371,6 +395,7 @@ private struct AppLockView: View {
                         .font(.footnote)
                 }
             }
+            .modifier(CenteredOnScreen())
         }
     }
 }

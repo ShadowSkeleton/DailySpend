@@ -36,6 +36,7 @@ struct InsightsPages: View {
                                  tab: choice.tab, timeRange: choice.trends.timeRange, category: $choice.trends[in: categories],
                                  glance: glance, selectedDate: selectedDate,
                                  themeColor: themeColor, cardBackground: cardBackground)
+                .opensAsPage()
         }
     }
 }

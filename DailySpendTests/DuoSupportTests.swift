@@ -85,8 +85,14 @@ final class DuoSupportTests: XCTestCase {
     }
 
     func testTheSwitchesAreOff() {
-        XCTAssertFalse(DuoFeatures.twoPages)
-        XCTAssertFalse(DuoFeatures.openingAnimation)
+        // On since 2.1, wherever iPhone Duo can run.
+        if #available(iOS 27.0, *) {
+            XCTAssertTrue(DuoFeatures.twoPages)
+            XCTAssertTrue(DuoFeatures.openingAnimation)
+        } else {
+            XCTAssertFalse(DuoFeatures.twoPages)
+            XCTAssertFalse(DuoFeatures.openingAnimation)
+        }
     }
 
     // MARK: - What stays when the phone folds
@@ -146,5 +152,72 @@ final class DuoSupportTests: XCTestCase {
         XCTAssertEqual(log.shown["first"]?.count, 1, "Shown once, never replaced")
         XCTAssertEqual(log.hidden, ["second"])
         XCTAssertEqual(Set(log.shown["second"] ?? []).count, 2, "The second page starts anew after the compact layout")
+    }
+
+    /// Settings keeps its second page instead, with what is open on it.
+    func testTheSecondPageCanBeTheOneThatStays() async throws {
+        final class Opened { var path = [1, 2] }
+        let log = Log(), opened = Opened()
+        func panes(_ posture: DevicePosture) -> some View {
+            FoldAwarePanes(lasting: .second) { Page(name: "first", log: log) } secondary: {
+                NavigationStack(path: Binding { opened.path } set: { opened.path = $0 }) {
+                    Page(name: "root", log: log).navigationDestination(for: Int.self) { Page(name: "opened \($0)", log: log) }
+                }
+            }
+            .environment(\.devicePosture, posture)
+            .ignoresSafeArea()
+        }
+        let host = UIHostingController(rootView: panes(.openFlat))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 800, height: 700)
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        for posture in [DevicePosture.openFlat, .compact, .openFlat, .tabletop, .compact] {
+            host.rootView = panes(posture)
+            host.view.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertEqual(opened.path, [1, 2], "\(posture)")
+            XCTAssertEqual(log.frames["opened 2"]?.width, posture == .openFlat ? 400 : 800, "\(posture)")
+        }
+        XCTAssertEqual(Set(log.shown["opened 2"] ?? []).count, 1, "Never replaced")
+        XCTAssertEqual(Set(log.shown["first"] ?? []).count, 2, "Away while the phone is closed")
+    }
+
+    // MARK: - The outer screen
+
+    func testOnlyAClosedDuoHasAColumnOnOneSide() throws {
+        func screen(_ leading: CGFloat, _ trailing: CGFloat, _ width: CGFloat, _ height: CGFloat, _ posture: DevicePosture = .compact) -> OuterScreen? {
+            OuterScreen(leading: leading, trailing: trailing, window: CGSize(width: width, height: height), posture: posture)
+        }
+        let closed = try XCTUnwrap(screen(0, 84, 466, 678))
+        XCTAssertEqual(closed.column, 84)
+        XCTAssertEqual(closed.middle, 233)
+        XCTAssertNil(screen(0, 0, 390, 844), "iPhone 17e")
+        XCTAssertNil(screen(62, 62, 956, 440), "A large iPhone on its side")
+        XCTAssertNil(screen(0, 62, 956, 440), "Even if only one side were kept free")
+        XCTAssertNil(screen(0, 0, 834, 1_194), "iPad")
+        XCTAssertNil(screen(0, 84, 951, 669, .openFlat), "Open, the pages have their own layout")
+        XCTAssertNil(screen(0, 0, 669, 951, .tabletop))
+        XCTAssertNil(screen(0, 0, 669, 951), "Open and upright")
+    }
+
+    /// iOS reports the folding and the end of typing in either order.
+    func testTypingGoesOnOnlyAfterFolding() {
+        let now = Date()
+        XCTAssertNil(FoldedWhileTyping().moment)
+        XCTAssertNil(FoldedWhileTyping(folded: now).moment, "Nobody was typing")
+        XCTAssertNil(FoldedWhileTyping(stopped: now).moment, "The keypad was put away by hand")
+        XCTAssertEqual(FoldedWhileTyping(folded: now, stopped: now.addingTimeInterval(0.4)).moment, now.addingTimeInterval(0.4))
+        XCTAssertEqual(FoldedWhileTyping(folded: now, stopped: now.addingTimeInterval(-0.4)).moment, now)
+        XCTAssertNil(FoldedWhileTyping(folded: now, stopped: now.addingTimeInterval(-30)).moment, "Put away long before")
+    }
+
+    func testTheAmountIsAloneOnlyOnTheOuterScreen() {
+        let screen = OuterScreen(leading: 0, trailing: 84, window: CGSize(width: 466, height: 678), posture: .compact)
+        XCTAssertTrue(OuterForm(screen: screen, isTypingAmount: true).isAmountAlone)
+        XCTAssertFalse(OuterForm(screen: screen, isTypingAmount: false).isAmountAlone)
+        XCTAssertFalse(OuterForm(screen: nil, isTypingAmount: true).isAmountAlone)
     }
 }

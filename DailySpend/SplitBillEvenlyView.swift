@@ -168,7 +168,7 @@ struct SplitBillEvenlyView: View {
                 FoldAwarePanes {
                     billPage
                 } secondary: {
-                    resultPage.padding(.top, InsightsPages.top)
+                    resultPage.padding(.top, InsightsPages.top).opensAsPage()
                 }
             case .tabletop:
                 // The result faces everyone; the bill is under the hand.
@@ -184,6 +184,7 @@ struct SplitBillEvenlyView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .receiptScanning(scanner, themeColor: themeColor, progress: .secondPage)
+        .receiptDropTarget(scanner, themeColor: themeColor, isEnabled: !isPreparingShare)
         .onChange(of: resetTrigger) { _, shouldReset in
             if shouldReset {
                 withAnimation {
@@ -269,6 +270,7 @@ struct SplitBillEvenlyView: View {
         .padding(posture == .tabletop ? 12 : 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(themeColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 24))
+        .draggableReceipt(cornerRadius: 24, themeColor: themeColor) { canSettle ? receiptData : nil }
     }
 
     /// On two pages, what a scan found is written under the total.
@@ -379,6 +381,7 @@ struct SplitBillEvenlyView: View {
     private var resultSection: some View {
         VStack(spacing: 20) {
             resultAmount
+                .draggableReceipt(cornerRadius: 16, margin: 12, themeColor: themeColor) { canSettle ? receiptData : nil }
             validationLabel
             actionButtons
         }
@@ -518,13 +521,13 @@ struct SplitBillEvenlyView: View {
         updateReceipt()
     }
 
-    private func updateReceipt() {
-        // The headline already says what each person pays.
-        let items: [ReceiptItem] = [.integer(L10n.isZh ? "人数" : "People", peopleCount)]
-        
-        let data = ReceiptData(
+    private func updateReceipt() { onUpdateReceiptData?(receiptData) }
+
+    private var receiptData: ReceiptData {
+        ReceiptData(
             title: scannedDraft?.merchant ?? (L10n.isZh ? "平摊模式" : "Evenly Split"),
-            items: items,
+            // The headline already says what each person pays.
+            items: [.integer(L10n.isZh ? "人数" : "People", peopleCount)],
             subtotal: totalAmount > 0 ? totalAmount : nil,
             tax: 0,
             tip: tipAmount,
@@ -538,6 +541,5 @@ struct SplitBillEvenlyView: View {
                     ? "总计 \(grandTotal.formatted(.currency(code: L10n.currencyCode))) · \(peopleCount) 人"
                     : "Total \(grandTotal.formatted(.currency(code: L10n.currencyCode))) · \(peopleCount) \(peopleCount == 1 ? "person" : "people")"))
         )
-        onUpdateReceiptData?(data)
     }
 }

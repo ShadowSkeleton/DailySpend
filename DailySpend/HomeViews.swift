@@ -36,6 +36,8 @@ struct HomeView: View {
     /// Connects the open form with the page beside it.
     @State private var form = ExpenseFormLink()
     @Environment(\.devicePosture) private var posture
+    @Environment(\.outerScreen) private var outerScreen
+    @Environment(\.isDuo) private var isDuo
     @State private var expensePendingDeletion: Expense?
     @State private var showDeleteConfirmation = false
     @State private var showDeleteError = false
@@ -62,7 +64,7 @@ struct HomeView: View {
                         categoryBudgets: categoryBudgets,
                         onEdit: edit,
                         onDelete: confirmDeletion,
-                        onAdd: { expenseSheet = .add },
+                        onAdd: add,
                         onOpenSplitBill: onOpenSplitBill
                     )
                 } else {
@@ -88,7 +90,7 @@ struct HomeView: View {
                         // MARK: - Transaction List Section
                         if filteredExpenses.isEmpty {
                             HomeEmptyState(
-                                onAddExpense: { expenseSheet = .add },
+                                onAddExpense: add,
                                 onOpenSplitBill: onOpenSplitBill
                             )
                             .listRowBackground(Color.clear)
@@ -103,6 +105,9 @@ struct HomeView: View {
                                         .font(.caption)
                                         .textCase(nil)
                                 }
+                                // Beside the column of buttons iOS leaves out
+                                // this margin, but not the cards'.
+                                .padding(.trailing, outerScreen == nil ? 0 : 16)
                                 .font(.headline)
                                 .foregroundStyle(.secondary)
                             ) {
@@ -116,6 +121,8 @@ struct HomeView: View {
                     .scrollContentBackground(.hidden)
                 }
             }
+            // An open form takes them itself.
+            .receiptDropTarget(scanner, themeColor: themeColor, isEnabled: expenseSheet == nil, isList: posture != .openFlat)
             // Two pages have the title on their own first line.
             .navigationTitle(posture == .openFlat ? "" : "DailySpend")
             .toolbarBackground(backgroundColor, for: .navigationBar)
@@ -134,7 +141,7 @@ struct HomeView: View {
                     let buttonColor = themeColor.opacity(isReadingBesideButtons ? 0.35 : 1)
                     HomeScanButton(controller: scanner, themeColor: buttonColor)
                         .disabled(isReadingBesideButtons)
-                    Button(action: { expenseSheet = .add }) {
+                    Button(action: add) {
                         Image(systemName: "plus").font(.system(size: 20, weight: .bold)).foregroundStyle(buttonColor)
                     }
                     .disabled(isReadingBesideButtons)
@@ -196,8 +203,21 @@ struct HomeView: View {
     }
 
     /// On iPhone Duo the buttons are in a column of their own, which nothing
-    /// covers while a receipt is read.
-    private var isReadingBesideButtons: Bool { DuoFeatures.twoPages && scanner.isReading }
+    /// covers while a receipt is read. They must not change when a form opens:
+    /// their glass would move while iOS sets up the keyboard, and in iOS 27 that
+    /// can stop the app.
+    private var isReadingBesideButtons: Bool {
+        // What was read opens its form in the same moment the reading ends.
+        if case .review = expenseSheet { return isDuo }
+        return isDuo && scanner.isReading
+    }
+
+    /// On two pages, Home stays in reach beside an open form. Another form must
+    /// never take the place of one someone is typing in.
+    private func add() {
+        guard expenseSheet == nil else { return }
+        expenseSheet = .add
+    }
 
     private func edit(_ expense: Expense) {
         guard expenseSheet == nil else { return }
@@ -279,6 +299,9 @@ struct HomeExpenseRow: View {
     let expense: Expense
     let onEdit: (Expense) -> Void
     let onDelete: (Expense) -> Void
+    /// Among those that leave the fold when an iPhone Duo opens. Nil in the list
+    /// every other phone has.
+    var place: Int?
 
     var body: some View {
         Button {
@@ -293,6 +316,7 @@ struct HomeExpenseRow: View {
         .accessibilityHint(L10n.isZh ? "编辑这笔支出" : "Edit this expense")
         .background(Color(uiColor: .secondarySystemGroupedBackground))
         .cornerRadius(12)
+        .modifier(OpeningCard(place: place))
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) {
                 onDelete(expense)
@@ -575,6 +599,7 @@ struct HomeHeaderView<Extra: View>: View {
                 .fill(cardBackground)
                 .shadow(color: .black.opacity(0.03), radius: 15, x: 0, y: 5)
         }
+        .modifier(OpeningMonthCard(fillsPage: fillsPage, color: cardBackground))
         .padding(.horizontal)
         .padding(.top, 8)
         .accessibilityAdjustableAction { direction in

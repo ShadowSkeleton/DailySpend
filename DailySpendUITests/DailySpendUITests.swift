@@ -17,6 +17,22 @@ final class DailySpendUITests: XCTestCase {
         return button.waitForExistence(timeout: patience) && compactTabButton.exists ? compactTabButton : button
     }
 
+    /// An iPhone Duo that is closed. It has one tour page of its own, and while
+    /// an amount is typed, the amount has the screen to itself.
+    private var isClosedDuo: Bool {
+        app.windows.firstMatch.frame.size == CGSize(width: 466, height: 678)
+    }
+
+    /// The whole form of New Expense. A closed iPhone Duo shows it once the
+    /// keypad is away; everywhere else it is there from the start.
+    private func showWholeForm() {
+        guard isClosedDuo else { return }
+        let dismiss = app.buttons["keyboard-dismiss"]
+        XCTAssertTrue(dismiss.waitForExistence(timeout: patience))
+        dismiss.tap()
+        XCTAssertTrue(app.keyboards.element.waitForNonExistence(timeout: patience))
+    }
+
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
@@ -222,6 +238,7 @@ final class DailySpendUITests: XCTestCase {
         let add = app.buttons["Add expense"]
         XCTAssertTrue(add.waitForExistence(timeout: patience))
         add.tap()
+        showWholeForm()
         let words = app.textViews["quick-entry-field"].exists ? app.textViews["quick-entry-field"] : app.textFields["quick-entry-field"]
         XCTAssertTrue(words.waitForExistence(timeout: patience))
         words.tap()
@@ -256,6 +273,7 @@ final class DailySpendUITests: XCTestCase {
         app.launchArguments += ["-quickAddUsed", "NO"]
         app.launch()
         app.buttons["Add expense"].tap()
+        showWholeForm()
         XCTAssertTrue(app.staticTexts["Quick Add"].waitForExistence(timeout: patience))
         XCTAssertTrue(app.staticTexts["Type or say what you spent in your own words, and the form below fills itself in."].exists)
         let example = app.buttons["quick-example-1"]
@@ -507,6 +525,7 @@ final class DailySpendUITests: XCTestCase {
         let amount = app.textFields["expense-amount"]
         XCTAssertTrue(amount.waitForExistence(timeout: patience))
         XCTAssertEqual(amount.value as? String, "39.01")
+        if app.keyboards.element.exists { showWholeForm() }
         XCTAssertTrue(app.staticTexts["Grocery"].exists || app.buttons["Grocery"].exists)
         let note = app.descendants(matching: .any)["expense-note"]
         XCTAssertTrue((note.value as? String ?? "").hasPrefix("Green Basket Market"))
@@ -554,6 +573,50 @@ final class DailySpendUITests: XCTestCase {
         attachment.name = "Settings Data Safety"
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    @MainActor
+    func testReplacingNeedsASafetyBackup() throws {
+        app.terminate()
+        app.launchArguments += ["-seed-demo-data"]
+        app.launch()
+        try RestoreSteps(app: app, patience: patience).check()
+    }
+
+    /// iOS dims the tab bar while a form is open. On iOS 26 its icons stayed
+    /// gray afterwards when Settings had its navigation inside itself.
+    @MainActor
+    func testTabIconsAreDarkAgainAfterAForm() throws {
+        // Category limits need the budget. As arguments, nothing is stored.
+        app.terminate()
+        app.launchArguments += ["-isBudgetEnabled", "YES", "-budgetAmount", "650"]
+        app.launch()
+        navigationButton(named: "Settings").tap()
+        let limits = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Category Limits'")).firstMatch
+        let home = app.tabBars.buttons["Home"], done = app.buttons["Done"].firstMatch
+        XCTAssertTrue(limits.waitForExistence(timeout: patience))
+        try XCTSkipUnless(home.exists, "Needs a tab bar at the bottom")
+        Thread.sleep(forTimeInterval: 1.5)
+        let before = try darkest(in: home.frame)
+        limits.tap()
+        XCTAssertTrue(done.waitForExistence(timeout: patience))
+        Thread.sleep(forTimeInterval: 1)
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: patience))
+        Thread.sleep(forTimeInterval: 2.5)
+        XCTAssertEqual(try darkest(in: home.frame), before, accuracy: 25)
+    }
+
+    /// The darkest point of the icon in the upper part of a tab, from 0 to 255.
+    @MainActor
+    private func darkest(in tab: CGRect) throws -> Int {
+        let screen = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage), scale = CGFloat(screen.width) / app.frame.width
+        let icon = try XCTUnwrap(screen.cropping(to: CGRect(x: tab.minX * scale, y: tab.minY * scale, width: tab.width * scale, height: tab.height * scale * 0.62)))
+        var pixels = [UInt8](repeating: 0, count: icon.width * icon.height)
+        let context = CGContext(data: &pixels, width: icon.width, height: icon.height, bitsPerComponent: 8, bytesPerRow: icon.width,
+                                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        try XCTUnwrap(context).draw(icon, in: CGRect(x: 0, y: 0, width: icon.width, height: icon.height))
+        return Int(pixels.min() ?? 0)
     }
 
     @MainActor
@@ -642,6 +705,7 @@ final class DailySpendUITests: XCTestCase {
         let add = app.buttons["Add expense"]
         XCTAssertTrue(add.waitForExistence(timeout: patience))
         add.tap()
+        showWholeForm()
         let words = app.textViews["quick-entry-field"].exists ? app.textViews["quick-entry-field"] : app.textFields["quick-entry-field"]
         XCTAssertTrue(words.waitForExistence(timeout: patience))
         words.tap()
@@ -698,6 +762,7 @@ final class DailySpendUITests: XCTestCase {
         XCTAssertTrue(amount.waitForExistence(timeout: patience))
         amount.tap()
         amount.typeText("12")
+        showWholeForm()
         // A category in the grid's first row (the button's label includes its name).
         // On the smallest iPhones the icons sit above Save and the names just under it.
         let grocery = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Grocery")).firstMatch
@@ -881,13 +946,20 @@ final class DailySpendUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: patience), "The keypad is ready for an amount")
         amount.typeText("5")
         sleep(1) // Typing scrolls the categories into view.
-        let title = app.staticTexts["Amount"].firstMatch
-        title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 0.05, thenDragTo: title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-                .withOffset(CGVector(dx: 0, dy: 130)))
-        sleep(1)
-        XCTAssertTrue(app.keyboards.element.exists, "Still typing the amount")
-        waitForAmount("5")
+        if isClosedDuo {
+            // There, the keypad goes first, and Quick Add is above the amount.
+            showWholeForm()
+            app.scrollViews.firstMatch.swipeDown()
+            XCTAssertTrue(app.buttons["quick-example-1"].isHittable)
+        } else {
+            let title = app.staticTexts["Amount"].firstMatch
+            title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                    .withOffset(CGVector(dx: 0, dy: 130)))
+            sleep(1)
+            XCTAssertTrue(app.keyboards.element.exists, "Still typing the amount")
+            waitForAmount("5")
+        }
         app.buttons["quick-example-1"].tap()
         waitForAmount("12.00")
         XCTAssertTrue(app.buttons["Save"].isEnabled)
@@ -1031,11 +1103,11 @@ final class DailySpendUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Spending, made clear"].waitForExistence(timeout: patience))
         XCTAssertFalse(app.buttons["whats-new-back-up"].exists)
 
-        let titles = walkTour(named: "Welcome tour", pages: 6)
+        let titles = walkTour(named: "Welcome tour", pages: isClosedDuo ? 7 : 6)
         XCTAssertEqual(titles, [
             "Spending, made clear", "Scan a receipt", "Split a bill from the receipt",
             "Add in plain words", "Siri, Shortcuts, and Controls", "Your month at a glance"
-        ])
+        ] + (isClosedDuo ? ["Made for iPhone Duo"] : []))
         XCTAssertEqual(app.buttons["whats-new-continue"].label, "Get Started")
         XCTAssertTrue(app.staticTexts["You can see this again in Settings."].exists)
         app.buttons["whats-new-continue"].tap()
@@ -1104,7 +1176,7 @@ final class DailySpendUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2.6)
         attachScreenshot(named: "Chinese tour 1")
         app.buttons["whats-new-not-now"].tap()
-        walkTour(named: "Chinese tour", pages: 5)
+        walkTour(named: "Chinese tour", pages: isClosedDuo ? 6 : 5)
         XCTAssertEqual(app.buttons["whats-new-continue"].label, "开始使用")
     }
 

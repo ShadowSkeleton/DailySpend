@@ -121,6 +121,7 @@ struct SplitItemPages<Finish: Gesture>: View {
             }
             .ignoresSafeArea(.container, edges: isPropped ? [] : .bottom)
             .simultaneousGesture(finishItem)
+            .opensAsPage()
         }
         .animation(.snappy, value: shown)
     }

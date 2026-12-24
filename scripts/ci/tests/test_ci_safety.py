@@ -99,6 +99,16 @@ class SimulatorRunnerTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             runner.simulator_profile([dict(self.runtime, isAvailable=False)], 26)
 
+    def test_only_tests_that_cannot_check_anything_are_left_out(self):
+        duo = "DailySpendUITests/DuoUITests"
+        self.assertEqual(runner.left_out("Debug", "iPhone 17e"), [duo])
+        self.assertEqual(runner.left_out("Debug", "iPhone Duo"), [])
+        self.assertEqual(len(runner.left_out("Release", "iPhone Duo")), len(runner.DEBUG_ONLY_UI_TESTS))
+        self.assertIn(duo, runner.left_out("Release", "iPhone 17e"))
+        names = (Path(runner.__file__).resolve().parents[2] / "DailySpendUITests/DailySpendUITests.swift").read_text()
+        for test in runner.DEBUG_ONLY_UI_TESTS:
+            self.assertIn(f"func {test}()", names)
+
     def test_wrong_xcode_fails_before_device_creation(self):
         with patch.dict(os.environ, {"GITHUB_ACTIONS": "false"}), patch.object(runner, "output", return_value="Xcode 26.5\nBuild synthetic") as command, patch("sys.argv", self.arguments("/private/tmp/unused-ci-fixture")):
             with self.assertRaises(RuntimeError):

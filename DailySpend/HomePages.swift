@@ -117,17 +117,24 @@ extension Date {
     }
 }
 
-/// Puts a sheet over the second page of an open iPhone Duo. Everywhere else it is the sheet it always was, and it
-/// stays the same sheet when the phone folds.
+/// Puts a sheet over the second page of an open iPhone Duo, and a form over the
+/// whole outer screen of a closed one. Everywhere else it is the sheet it always
+/// was, and it stays the same sheet when the phone folds.
 struct SecondPagePresentation: ViewModifier {
+    /// Off for what iOS lays out itself, such as the share sheet.
+    var isForm = true
     /// Off where a tap on the first page would close the form, or change what
     /// it was filled with.
     var leavesFirstPageUsable = true
+    /// For a list, which would let the page behind it shine through.
+    var isOpaque = false
     @Environment(\.devicePosture) private var posture
     @Environment(\.deviceFold) private var fold
+    @Environment(\.outerScreen) private var outerScreen
     /// iOS doesn't move an open form while the phone turns, so it is asked again
     /// once the turn is over.
     @State private var turns = 0
+    @Environment(\.isDuo) private var isDuo
 
     /// The second page with the column of buttons beside it, less the space
     /// iOS keeps around a sheet. Both pages are as wide as the fold is far in.
@@ -137,16 +144,26 @@ struct SecondPagePresentation: ViewModifier {
 
     func body(content: Content) -> some View {
         #if compiler(>=6.4)
+        // Only values depend on the phone. A branch that changed while a form
+        // is open would make the form again, without what was typed in it.
         if DuoFeatures.twoPages, #available(iOS 27.1, *) {
             let isPage = posture == .openFlat
             content
+                .modifier(OpaquePresentation(isOn: isOpaque))
                 .presentationSizing(SecondPageSizing(page: isPage ? fold.map(Self.size(beside:)) : nil, turns: turns))
                 .presentationPlacement(isPage ? .trailing : .automatic)
                 .presentationDetents([.large])
-                .presentationBackgroundInteraction(isPage && leavesFirstPageUsable ? .enabled(upThrough: .large) : .disabled)
+                .presentationCompactAdaptation(isForm && (outerScreen != nil || fold != nil) ? .fullScreenCover : .automatic)
+                .presentationBackgroundInteraction(isPage && leavesFirstPageUsable ? .enabled(upThrough: .large) : isDuo ? .disabled : .automatic)
                 .task(id: posture) {
-                    try? await Task.sleep(for: .milliseconds(700))
-                    if !Task.isCancelled { turns += 1 }
+                    guard fold != nil || outerScreen != nil else { return }
+                    // The sooner it listens, the less anyone sees: the large
+                    // screen is still dark at first.
+                    for wait in [50, 50, 60, 80, 100, 160, 200] {
+                        try? await Task.sleep(for: .milliseconds(wait))
+                        guard !Task.isCancelled else { return }
+                        turns += 1
+                    }
                 }
         } else {
             content
@@ -154,6 +171,19 @@ struct SecondPagePresentation: ViewModifier {
         #else
         content
         #endif
+    }
+}
+
+/// `isOn` never changes while the sheet is open.
+private struct OpaquePresentation: ViewModifier {
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        if isOn {
+            content.presentationBackground(Color(uiColor: .systemGroupedBackground))
+        } else {
+            content
+        }
     }
 }
 
@@ -173,10 +203,12 @@ private struct SecondPageSizing: PresentationSizing {
 /// closed. Beside the column of buttons, iOS slides the bar away as soon as a
 /// form scrolls, and this one scrolls by itself when the amount is typed.
 struct FixedFormBar: ViewModifier {
+    @Environment(\.isDuo) private var isDuo
+
     func body(content: Content) -> some View {
         #if compiler(>=6.4)
         if DuoFeatures.twoPages, #available(iOS 27.1, *) {
-            content.toolbarMinimizationBehavior(.never, for: .navigationBar)
+            content.toolbarMinimizationBehavior(isDuo ? .never : .automatic, for: .navigationBar)
         } else {
             content
         }
@@ -277,6 +309,7 @@ private struct HomeMonthPage: View {
                                    themeColor: themeColor, isBudgetEnabled: isBudgetEnabled, budgetAmount: budgetAmount,
                                    categoryBudgets: categoryBudgets, monthlyExpenses: expenses, fillsPage: true, canPickMonth: form == nil) {
                         HomeMonthChart(month: month, expenses: expenses, choice: $choice, form: form, themeColor: themeColor)
+                            .opensGently(from: 0.2, to: 0.6)
                     }
                 }
                 .padding(.top, InsightsPages.top)
@@ -391,14 +424,21 @@ private struct HomeExpensesPage: View {
     let onAdd: () -> Void
     let onOpenSplitBill: () -> Void
 
+    /// The first cards leave the fold in this order.
+    private var places: [Expense.ID: Int] {
+        DuoOpening.places(of: shown.map(\.id))
+    }
+
     var body: some View {
         if isEmpty {
             HomeEmptyState(onAddExpense: onAdd, onOpenSplitBill: onOpenSplitBill)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxHeight: .infinity)
+                .opensAsPage()
         } else {
             VStack(spacing: 8) {
                 HomeExpensesTitle(month: month, total: shown.reduce(Money.zero) { $0 + $1.money }, choice: $choice, themeColor: themeColor)
+                    .opensGently(from: 0, to: 0.5)
                 List {
                     if shown.isEmpty {
                         Text(L10n.noSpendDay)
@@ -410,13 +450,14 @@ private struct HomeExpensesPage: View {
                             .listRowBackground(Color.clear)
                     }
                     ForEach(shown) { expense in
-                        HomeExpenseRow(expense: expense, onEdit: onEdit, onDelete: onDelete)
+                        HomeExpenseRow(expense: expense, onEdit: onEdit, onDelete: onDelete, place: DuoFeatures.openingAnimation ? places[expense.id] ?? 6 : nil)
                     }
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
                 .disabled(isWaiting)
             }
+            .opensFromFold()
         }
     }
 }
