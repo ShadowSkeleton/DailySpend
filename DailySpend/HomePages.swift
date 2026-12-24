@@ -436,6 +436,7 @@ private struct HomeExpensesPage: View {
                 .frame(maxHeight: .infinity)
                 .opensAsPage()
         } else {
+            let places = places
             VStack(spacing: 8) {
                 HomeExpensesTitle(month: month, total: shown.reduce(Money.zero) { $0 + $1.money }, choice: $choice, themeColor: themeColor)
                     .opensGently(from: 0, to: 0.5)

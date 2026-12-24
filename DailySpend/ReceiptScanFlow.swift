@@ -133,6 +133,8 @@ final class ReceiptScanController {
             guard let data = try? await item.loadTransferable(type: Data.self),
                   let image = UIImage(data: data),
                   let cgImage = image.cgImage else {
+                // Cancelling has ended it already.
+                guard !Task.isCancelled else { return }
                 isReading = false
                 errorMessage = L10n.isZh ? "无法打开这张照片。" : "This photo couldn’t be opened."
                 return

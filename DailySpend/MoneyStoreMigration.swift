@@ -14,11 +14,11 @@ enum MoneyStoreMigration {
     }
 
     static func backfillMissingMinorUnits(in modelContext: ModelContext) throws -> Result {
-        let expenses = try modelContext.fetch(FetchDescriptor<Expense>())
-        let categoryBudgets = try modelContext.fetch(FetchDescriptor<CategoryBudget>())
-
-        let expensesToMigrate = expenses.filter { $0.amountMinorUnits == nil }
-        let budgetsToMigrate = categoryBudgets.filter { $0.amountMinorUnits == nil }
+        // Only those without cents. This runs at every start, also when iCloud
+        // wakes the app in the background, where iOS stops an app that is still
+        // reading its store.
+        let expensesToMigrate = try modelContext.fetch(FetchDescriptor<Expense>(predicate: #Predicate { $0.amountMinorUnits == nil }))
+        let budgetsToMigrate = try modelContext.fetch(FetchDescriptor<CategoryBudget>(predicate: #Predicate { $0.amountMinorUnits == nil }))
 
         guard !expensesToMigrate.isEmpty || !budgetsToMigrate.isEmpty else {
             return .unchanged

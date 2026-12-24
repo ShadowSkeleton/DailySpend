@@ -4,19 +4,32 @@ import Charts
 
 // MARK: - Spending Trend Chart
 struct SpendingTrendChart: View {
-    let expenses: [Expense]
     let timeRange: InsightTimeRange // 关键：使用新的枚举类型
     /// The period's total and how much more or less than the period before.
-    var summary: PeriodRecap? = nil
+    let summary: PeriodRecap?
     let cardBackground: Color
     let themeColor: Color
     /// Draws one category of `expenses` in its own color, over the same dates.
-    var categoryName: String? = nil
+    let categoryName: String?
     /// Takes the height that is there instead of a fixed one.
-    var fillsHeight = false
+    let fillsHeight: Bool
+    /// Worked out once, and not for every label, nor again while someone drags
+    /// along the line.
+    let trendData: [TrendPoint]
 
     @State private var selectedDate: Date?
     @State private var selectedAmount: Double?
+
+    init(expenses: [Expense], timeRange: InsightTimeRange, summary: PeriodRecap? = nil, cardBackground: Color, themeColor: Color,
+         categoryName: String? = nil, fillsHeight: Bool = false) {
+        self.timeRange = timeRange
+        self.summary = summary
+        self.cardBackground = cardBackground
+        self.themeColor = themeColor
+        self.categoryName = categoryName
+        self.fillsHeight = fillsHeight
+        trendData = Self.points(for: expenses, category: categoryName, granularity: Self.granularity(of: timeRange))
+    }
 
     struct TrendPoint: Identifiable {
         let date: Date
@@ -26,7 +39,9 @@ struct SpendingTrendChart: View {
         var id: Date { date }
     }
 
-    var currentGranularity: Calendar.Component {
+    var currentGranularity: Calendar.Component { Self.granularity(of: timeRange) }
+
+    private static func granularity(of timeRange: InsightTimeRange) -> Calendar.Component {
         switch timeRange {
         case .thisMonth, .lastMonth, .customMonth: return .day
         default: return .month
@@ -46,10 +61,6 @@ struct SpendingTrendChart: View {
     /// The chart's color: the theme's, or that of the category it shows.
     private var tint: Color {
         categoryName.flatMap { name in Expense.categories.first { $0.name == name }?.color } ?? themeColor
-    }
-
-    var trendData: [TrendPoint] {
-        Self.points(for: expenses, category: categoryName, granularity: currentGranularity)
     }
 
     /// One point for every day or month from the first expense to the last,

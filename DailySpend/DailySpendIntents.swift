@@ -52,13 +52,14 @@ enum ExpenseIntentStore {
         return plan
     }
 
-    /// Siri's decimal amount in exact cents; nil unless it's more than zero.
+    /// Siri's decimal amount in exact cents; nil unless it's one that New
+    /// Expense would take, too.
     static func money(from amount: Decimal) -> Money? {
         var cents = amount * 100
         var rounded = Decimal()
         NSDecimalRound(&rounded, &cents, 0, .plain)
         let minorUnits = NSDecimalNumber(decimal: rounded).int64Value
-        return minorUnits > 0 ? Money(minorUnits: minorUnits) : nil
+        return (1...ExpenseInputValidator.maximumInputMinorUnits).contains(minorUnits) ? Money(minorUnits: minorUnits) : nil
     }
 
     /// Debug builds keep the last few Siri requests in the app's caches, so

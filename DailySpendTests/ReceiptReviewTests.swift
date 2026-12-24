@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import XCTest
 @testable import DailySpend
@@ -240,6 +241,24 @@ final class ReceiptReviewTests: XCTestCase {
         await waitUntil("The second is read") { drafts > 0 }
         XCTAssertEqual(drafts, 1)
         XCTAssertNil(scanner.errorMessage)
+        XCTAssertFalse(scanner.isReading)
+    }
+
+    /// Cancelling while a picked photo is still being loaded, as from iCloud,
+    /// is no failure.
+    func testCancellingAPickedPhotoSaysNothing() async throws {
+        let scanner = ReceiptScanController(reader: Reader(draft: reading(total: 1_290)))
+        scanner.photoSelection = PhotosPickerItem(itemIdentifier: "no such photo")
+        scanner.readSelectedPhoto()
+        XCTAssertTrue(scanner.isReading)
+        scanner.cancel()
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertNil(scanner.errorMessage)
+        XCTAssertFalse(scanner.isReading)
+
+        scanner.photoSelection = PhotosPickerItem(itemIdentifier: "no such photo")
+        scanner.readSelectedPhoto()
+        await waitUntil("One that can't be opened still says so") { scanner.errorMessage != nil }
         XCTAssertFalse(scanner.isReading)
     }
 
