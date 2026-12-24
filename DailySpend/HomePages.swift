@@ -153,8 +153,13 @@ struct SecondPagePresentation: ViewModifier {
                 .presentationCompactAdaptation(isForm && (outerScreen != nil || fold != nil) ? .fullScreenCover : .automatic)
                 .presentationBackgroundInteraction(isPage && leavesFirstPageUsable ? .enabled(upThrough: .large) : .disabled)
                 .task(id: posture) {
-                    try? await Task.sleep(for: .milliseconds(700))
-                    if !Task.isCancelled { turns += 1 }
+                    // The sooner it listens, the less anyone sees: the large
+                    // screen is still dark at first.
+                    for wait in [50, 50, 60, 80, 100, 160, 200] {
+                        try? await Task.sleep(for: .milliseconds(wait))
+                        guard !Task.isCancelled else { return }
+                        turns += 1
+                    }
                 }
         } else {
             content
