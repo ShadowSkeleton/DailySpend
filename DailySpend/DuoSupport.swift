@@ -1,21 +1,22 @@
 import SwiftUI
 
-/// Switches for the iPhone Duo screens. Both are off in every release until
-/// 2.1 is ready; a Debug build turns them on with a launch argument.
+/// Switches for the iPhone Duo screens, on since 2.1. A Debug build turns them
+/// off with a launch argument, to compare. If something goes wrong on a real
+/// iPhone Duo, either can be switched off here without touching anything else.
 enum DuoFeatures {
     /// Two pages while the phone is open.
-    static let twoPages = isOn("-duo-two-pages")
-    /// The animation while it opens.
-    static let openingAnimation = isOn("-duo-opening")
+    static let twoPages = isOn(unless: "-duo-off")
+    /// The animation while it opens. It needs the two pages.
+    static let openingAnimation = twoPages && isOn(unless: "-duo-still")
 
     /// iPhone Duo came with iOS 27. Everything older keeps the screens exactly
     /// as they were.
-    private static func isOn(_ argument: String) -> Bool {
+    private static func isOn(unless argument: String) -> Bool {
         guard #available(iOS 27.0, *) else { return false }
         #if DEBUG
-        return ProcessInfo.processInfo.arguments.contains(argument)
+        return !ProcessInfo.processInfo.arguments.contains(argument)
         #else
-        return false
+        return true
         #endif
     }
 }
@@ -104,6 +105,9 @@ extension EnvironmentValues {
     /// Where the phone folds, in global coordinates. It changes together with
     /// the posture, so two pages never meet anywhere else first.
     @Entry var deviceFold: DeviceFold?
+    /// An iPhone Duo, however it is held. False until iOS has said so, a moment
+    /// after the app starts.
+    @Entry var isDuo = false
 }
 
 extension View {
@@ -113,9 +117,9 @@ extension View {
     /// `opening` says whether the app is in front, and whether it is locked. It
     /// is for the one view around everything, which opens with the phone.
     @ViewBuilder
-    func readsDevicePosture(opening: (() -> (isActive: Bool, isLocked: Bool))? = nil) -> some View {
+    func readsDevicePosture(onDuo: @escaping () -> Void = {}, opening: (() -> (isActive: Bool, isLocked: Bool))? = nil) -> some View {
         if DuoFeatures.twoPages {
-            modifier(DevicePostureReader(opening: opening))
+            modifier(DevicePostureReader(onDuo: onDuo, opening: opening))
         } else {
             self
         }
@@ -129,7 +133,9 @@ private struct DevicePostureReader: ViewModifier {
         var fold: DeviceFold?
     }
 
+    let onDuo: () -> Void
     let opening: (() -> (isActive: Bool, isLocked: Bool))?
+    @State private var isDuo = false
     @State private var reading = Reading()
     @State private var motion = DuoFeatures.openingAnimation ? DuoOpeningMotion() : nil
     @Environment(\.accessibilityReduceMotion) private var isStill
@@ -141,6 +147,7 @@ private struct DevicePostureReader: ViewModifier {
             .environment(\.devicePosture, reading.posture)
             .environment(\.outerScreen, reading.outerScreen)
             .environment(\.deviceFold, reading.fold)
+            .environment(\.isDuo, isDuo)
             .onGeometryChange(for: Reading.self) { proxy in
                 // The whole window: the keyboard takes away from the size, and
                 // the page someone is typing on must not go because of it.
@@ -156,6 +163,10 @@ private struct DevicePostureReader: ViewModifier {
                     motion?.postureChanged(from: reading.posture, to: new.posture, isActive: app.isActive, isLocked: app.isLocked, isStill: isStill)
                 }
                 reading = new
+                if !isDuo, new.fold != nil || new.outerScreen != nil {
+                    isDuo = true
+                    onDuo()
+                }
             }
     }
 }

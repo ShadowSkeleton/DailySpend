@@ -4,13 +4,14 @@ import UniformTypeIdentifiers
 
 // MARK: - When the tour shows
 
-/// The one-time tour of what 2.0 added. Whether it was seen lives in
-/// preferences, never in the expense store.
+/// The one-time tour of what 2.0 added, and one page about iPhone Duo since
+/// 2.1. Whether they were seen lives in preferences, never in the expense store.
 enum WhatsNew {
     /// The tour's own version. Bump it only for a release with a new tour, so
     /// bug-fix updates don't show this one again.
     static let version = "2.0"
     static let seenKey = "whatsNewSeenVersion"
+    static let duoSeenKey = "whatsNewSeenDuo"
     static let earlierUseKey = "whatsNewHadEarlierUse"
     /// Shows the tour in UI tests and debug runs, even after it was seen.
     static let showArgument = "-show-whats-new"
@@ -29,6 +30,8 @@ enum WhatsNew {
         case welcome
         /// Opened again from Settings: the new features only.
         case replay
+        /// Saw the tour before, and has an iPhone Duo: only the page about it.
+        case duo
 
         var expenseCount: Int {
             if case .upgrade(let count) = self { return count }
@@ -37,15 +40,16 @@ enum WhatsNew {
     }
 
     enum Page: Hashable {
-        case backup, welcome, scan, split, quickAdd, siri, insights
+        case backup, welcome, scan, split, quickAdd, siri, insights, duo
     }
 
-    static func pages(for kind: Kind) -> [Page] {
-        let features: [Page] = [.scan, .split, .quickAdd, .siri, .insights]
+    static func pages(for kind: Kind, isDuo: Bool = false) -> [Page] {
+        let features: [Page] = [.scan, .split, .quickAdd, .siri, .insights] + (isDuo ? [.duo] : [])
         switch kind {
         case .upgrade: return [.backup] + features
         case .welcome: return [.welcome] + features
         case .replay: return features
+        case .duo: return [.duo]
         }
     }
 
@@ -70,14 +74,30 @@ enum WhatsNew {
         return !isTesting && defaults.string(forKey: seenKey) != version
     }
 
+    /// The tour to show now, if any. Someone who saw the 2.0 tour gets the page
+    /// about iPhone Duo once, and only on one. Everyone else sees nothing new.
+    static func tour(
+        isDuo: Bool,
+        expenseCount: Int,
+        defaults: UserDefaults = .standard,
+        arguments: [String] = ProcessInfo.processInfo.arguments,
+        isTesting: Bool = DailySpendApp.isRunningAutomatedTests
+    ) -> Kind? {
+        if needsTour(defaults: defaults, arguments: arguments, isTesting: isTesting) {
+            return kind(expenseCount: expenseCount, defaults: defaults)
+        }
+        return isDuo && !isTesting && !defaults.bool(forKey: duoSeenKey) ? .duo : nil
+    }
+
     /// Records on this iPhone count as an upgrade even when the preferences
     /// were never written, for example by someone who never opened Settings.
     static func kind(expenseCount: Int, defaults: UserDefaults = .standard) -> Kind {
         expenseCount > 0 || defaults.bool(forKey: earlierUseKey) ? .upgrade(expenseCount: expenseCount) : .welcome
     }
 
-    static func markSeen(defaults: UserDefaults = .standard) {
+    static func markSeen(isDuo: Bool = false, defaults: UserDefaults = .standard) {
         defaults.set(version, forKey: seenKey)
+        if isDuo { defaults.set(true, forKey: duoSeenKey) }
         defaults.removeObject(forKey: earlierUseKey)
     }
 }
@@ -91,6 +111,7 @@ struct WhatsNewTour: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.devicePosture) private var posture
+    @Environment(\.isDuo) private var isDuo
     @AppStorage("isBudgetEnabled") private var isBudgetEnabled = false
     @AppStorage("budgetAmount") private var budgetAmount = 0.0
     @AppStorage("alertThreshold") private var alertThreshold = 100.0
@@ -104,7 +125,7 @@ struct WhatsNewTour: View {
     @State private var backupDocument: JSONBackupDocument?
     @State private var backupFilename = "DailySpend_Encrypted_Backup"
 
-    private var pages: [WhatsNew.Page] { WhatsNew.pages(for: kind) }
+    private var pages: [WhatsNew.Page] { WhatsNew.pages(for: kind, isDuo: isDuo) }
     private var page: WhatsNew.Page { pages[min(index, pages.count - 1)] }
     private var isLast: Bool { index >= pages.count - 1 }
     private var offersBackup: Bool { page == .backup && backup != .saved }
@@ -189,6 +210,9 @@ struct WhatsNewTour: View {
 
             VStack(spacing: 14) {
                 PageDots(count: pages.count, index: index, themeColor: themeColor)
+                    // One page needs no dots.
+                    .opacity(pages.count > 1 ? 1 : 0)
+                    .accessibilityHidden(pages.count == 1)
 
                 if offersBackup {
                     Button { showPassphrase = true } label: {
@@ -223,7 +247,7 @@ struct WhatsNewTour: View {
 
     private var primaryTitle: String {
         if !isLast { return L10n.isZh ? "继续" : "Continue" }
-        if kind == .replay { return L10n.isZh ? "完成" : "Done" }
+        if kind == .replay || kind == .duo { return L10n.isZh ? "完成" : "Done" }
         return L10n.isZh ? "开始使用" : "Get Started"
     }
 
@@ -338,7 +362,7 @@ private struct TourPageView: View {
 
             VStack(spacing: 10) {
                 if showsNewBadge {
-                    Text(L10n.isZh ? "2.0 新功能" : "NEW IN 2.0")
+                    Text(page == .duo ? (L10n.isZh ? "2.1 新功能" : "NEW IN 2.1") : (L10n.isZh ? "2.0 新功能" : "NEW IN 2.0"))
                         .font(.caption.weight(.bold))
                         .tracking(L10n.isZh ? 0 : 0.6)
                         .foregroundStyle(themeColor)
@@ -461,6 +485,13 @@ private struct TourPageView: View {
                    : "Insights now opens with a quick look: how this month compares with the same days last month, and what changed most. Tap Details for the full picture.",
                 isLast && kind != .replay ? seeAgain : nil
             )
+        case .duo:
+            return (
+                zh ? "专为 iPhone Duo 打造" : "Made for iPhone Duo",
+                zh ? "展开，就多一页。这边选分类，那边看支出。合上手机，正在输入的内容也还在。"
+                   : "Open it, and a second page joins in. Pick a category on one side, see the spending on the other. Close it, and what you were typing is still there.",
+                isLast && kind != .replay ? seeAgain : nil
+            )
         }
     }
 
@@ -506,6 +537,8 @@ private struct TourPicture: View {
             SiriScene(isActive: isActive, themeColor: themeColor)
         case .insights:
             InsightsScene(isActive: isActive, themeColor: themeColor)
+        case .duo:
+            DuoScene(isActive: isActive, themeColor: themeColor)
         }
     }
 }
@@ -1192,5 +1225,101 @@ private struct TrendLine: Shape {
                 index == 0 ? path.move(to: point) : path.addLine(to: point)
             }
         }
+    }
+}
+
+/// The phone opens, and the expenses leave the fold.
+private struct DuoScene: View {
+    let isActive: Bool
+    let themeColor: Color
+
+    private static let page = CGSize(width: 140, height: 200)
+    private static let parts: [(category: String, share: Double)] = [("Grocery", 0.38), ("Housing", 0.27), ("Transport", 0.2), ("Food", 0.15)]
+    private static let rows: [(category: String, amount: Double)] = [("Food", 4.80), ("Transport", 18.60), ("Grocery", 42.15), ("Food", 16.40)]
+
+    var body: some View {
+        Stage(themeColor: themeColor) {
+            Stepped(steps: 3, interval: .seconds(0.9), isActive: isActive) { step in
+                HStack(spacing: 0) {
+                    month(isOpen: step > 0)
+                        .frame(width: Self.page.width, height: Self.page.height)
+                    spending(isOut: step > 1)
+                        .frame(width: Self.page.width, height: Self.page.height)
+                        .clipped()
+                        .frame(width: step > 0 ? Self.page.width : 0, alignment: .leading)
+                }
+                .overlay {
+                    Rectangle()
+                        .fill(LinearGradient(colors: [.clear, .black.opacity(0.1), .clear], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: 14)
+                        .opacity(step > 0 ? 1 : 0)
+                }
+                .background(Color(uiColor: .systemGroupedBackground))
+                .clipShape(.rect(cornerRadius: 24, style: .continuous))
+                .padding(5)
+                .background(Color(white: 0.16), in: .rect(cornerRadius: 29, style: .continuous))
+                .shadow(color: .black.opacity(0.18), radius: 16, y: 8)
+            }
+        }
+    }
+
+    private func month(isOpen: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L10n.thisMonth).font(.caption2.weight(.bold))
+            Text(sampleMoney(349.71))
+                .font(.system(size: 21, weight: .heavy, design: .rounded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Capsule().fill(themeColor).frame(width: 56, height: 5)
+            ZStack {
+                ForEach(Array(Self.parts.enumerated()), id: \.element.category) { index, part in
+                    let start = Self.parts.prefix(index).reduce(0) { $0 + $1.share }
+                    RingPart(start: start, end: start + part.share, outer: 1, inset: 1.2, cornerRadius: 4)
+                        .fill(Expense.categories.first { $0.name == part.category }?.color ?? .gray)
+                }
+            }
+            .frame(width: 78, height: 78)
+            .frame(maxWidth: .infinity)
+            .scaleEffect(isOpen ? 1 : 0.6)
+            .opacity(isOpen ? 1 : 0)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: isOpen ? .infinity : 78, alignment: .topLeading)
+        .clipped()
+        .miniCard(cornerRadius: 14)
+        .padding(10)
+        .frame(maxHeight: .infinity, alignment: .top)
+        // Closed, the expenses are under the month. Open, they come out of the
+        // fold on the other page.
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 7) {
+                ForEach(Array(Self.rows.prefix(2).enumerated()), id: \.offset) { _, row in rowCard(row) }
+            }
+            .padding(10)
+            .opacity(isOpen ? 0 : 1)
+        }
+    }
+
+    private func rowCard(_ row: (category: String, amount: Double)) -> some View {
+        HStack(spacing: 7) {
+            CategoryBubble(category: row.category, size: 24)
+            Spacer(minLength: 0)
+            Text(sampleMoney(row.amount)).font(.caption2.weight(.bold).monospacedDigit()).lineLimit(1)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 38)
+        .miniCard(cornerRadius: 10)
+    }
+
+    private func spending(isOut: Bool) -> some View {
+        VStack(spacing: 7) {
+            ForEach(Array(Self.rows.enumerated()), id: \.offset) { index, row in
+                rowCard(row)
+                    .offset(x: isOut ? 0 : -Self.page.width)
+                    .animation(.spring(duration: 0.5, bounce: 0.12).delay(isOut ? 0.07 * Double(index) : 0), value: isOut)
+            }
+        }
+        .padding(10)
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 }

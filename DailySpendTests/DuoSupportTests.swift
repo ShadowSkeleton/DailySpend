@@ -85,8 +85,14 @@ final class DuoSupportTests: XCTestCase {
     }
 
     func testTheSwitchesAreOff() {
-        XCTAssertFalse(DuoFeatures.twoPages)
-        XCTAssertFalse(DuoFeatures.openingAnimation)
+        // On since 2.1, wherever iPhone Duo can run.
+        if #available(iOS 27.0, *) {
+            XCTAssertTrue(DuoFeatures.twoPages)
+            XCTAssertTrue(DuoFeatures.openingAnimation)
+        } else {
+            XCTAssertFalse(DuoFeatures.twoPages)
+            XCTAssertFalse(DuoFeatures.openingAnimation)
+        }
     }
 
     // MARK: - What stays when the phone folds

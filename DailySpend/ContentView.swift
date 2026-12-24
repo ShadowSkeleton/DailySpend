@@ -26,6 +26,9 @@ struct ContentView: View {
     @State private var isAuthenticating = false
     @State private var unlockErrorMessage: String?
     @State private var canDisableAppLock = false
+    @State private var lockPrompt = AppLockPrompt()
+    /// Known a moment after the app starts, and then for good.
+    @State private var isDuo = false
     /// The one-time 2.0 tour, while it is showing.
     @State private var tourKind: WhatsNew.Kind?
     /// Set when Siri, a widget, or a control opened the app for a task; the
@@ -54,7 +57,8 @@ struct ContentView: View {
             presentTourIfNeeded()
         }
         .onChange(of: isLocked) { _, _ in presentTourIfNeeded() }
-        .readsDevicePosture { (isActive: scenePhase == .active && tourKind == nil, isLocked: isAppLockEnabled && isLocked) }
+        .onChange(of: isDuo) { _, _ in presentTourIfNeeded() }
+        .readsDevicePosture(onDuo: { isDuo = true }) { (isActive: scenePhase == .active && tourKind == nil, isLocked: isAppLockEnabled && isLocked) }
     }
 
     private var tabs: some View {
@@ -146,17 +150,21 @@ struct ContentView: View {
             isLocked = isEnabled
             unlockErrorMessage = nil
             canDisableAppLock = false
+            lockPrompt = AppLockPrompt()
             if isEnabled { unlockIfNeeded() }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 syncWidgetNow()
-                unlockIfNeeded()
+                if lockPrompt.asksByItself { unlockIfNeeded() }
                 presentTourIfNeeded()
             } else {
                 syncWidgetNow()
                 if isAppLockEnabled { isLocked = true }
-                if phase == .background { deferTour = false }
+                if phase == .background {
+                    deferTour = false
+                    lockPrompt.appLeft()
+                }
             }
         }
         .onOpenURL { url in
@@ -212,13 +220,13 @@ struct ContentView: View {
         guard tourKind == nil, !tourShownThisLaunch, !deferTour,
               scenePhase == .active, !(isAppLockEnabled && isLocked),
               router.pendingAction == nil, !pendingQuickAdd, !pendingScan,
-              WhatsNew.needsTour() else { return }
+              let kind = WhatsNew.tour(isDuo: isDuo, expenseCount: expenses.count) else { return }
         tourShownThisLaunch = true
-        tourKind = WhatsNew.kind(expenseCount: expenses.count)
+        tourKind = kind
     }
 
     private func finishTour() {
-        WhatsNew.markSeen()
+        WhatsNew.markSeen(isDuo: isDuo)
         tourKind = nil
     }
 
@@ -280,6 +288,7 @@ struct ContentView: View {
         ) { success, error in
             DispatchQueue.main.async {
                 isAuthenticating = false
+                lockPrompt.ended(success: success)
                 if success {
                     isLocked = false
                     canDisableAppLock = false
@@ -298,6 +307,17 @@ struct ContentView: View {
         unlockErrorMessage = nil
         canDisableAppLock = false
     }
+}
+
+/// App Lock asks by itself when DailySpend comes to the front. Closing iOS's
+/// passcode sheet looks like coming to the front, too, so the sheet used to
+/// return at once. After a "no" it waits for a tap on Unlock, or until the app
+/// was really left. The app stays locked all the while.
+struct AppLockPrompt: Equatable {
+    private(set) var asksByItself = true
+
+    mutating func ended(success: Bool) { asksByItself = success }
+    mutating func appLeft() { asksByItself = true }
 }
 
 private struct ExpenseWidgetValue: Equatable {
