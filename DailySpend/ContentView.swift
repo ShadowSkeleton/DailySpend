@@ -288,7 +288,7 @@ struct ContentView: View {
         ) { success, error in
             DispatchQueue.main.async {
                 isAuthenticating = false
-                lockPrompt.ended(success: success)
+                lockPrompt.ended(success: success, isInterrupted: [.systemCancel, .appCancel].contains((error as? LAError)?.code))
                 if success {
                     isLocked = false
                     canDisableAppLock = false
@@ -316,7 +316,10 @@ struct ContentView: View {
 struct AppLockPrompt: Equatable {
     private(set) var asksByItself = true
 
-    mutating func ended(success: Bool) { asksByItself = success }
+    /// Leaving the app while Face ID is asking interrupts it. That is no "no".
+    mutating func ended(success: Bool, isInterrupted: Bool = false) {
+        if !isInterrupted { asksByItself = success }
+    }
     mutating func appLeft() { asksByItself = true }
 }
 

@@ -153,6 +153,9 @@ final class WhatsNewTests: XCTestCase {
         prompt.ended(success: false)
         prompt.ended(success: true)
         XCTAssertTrue(prompt.asksByItself, "After Unlock, the next lock asks again")
+        prompt.appLeft()
+        prompt.ended(success: false, isInterrupted: true)
+        XCTAssertTrue(prompt.asksByItself, "Leaving while Face ID asks is no answer")
     }
 
     /// The tour's backup is the same file Settings saves.

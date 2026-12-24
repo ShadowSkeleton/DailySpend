@@ -31,11 +31,13 @@ struct AddExpenseView: View {
     @State private var showsDraftBanner = false
     /// The amount once typing rests, to check it against the receipt.
     @State private var restingAmount: Money?
+    @State private var isSaved = false
     @State private var sections = FormSection.usual
     @State private var didFold = false
     @Environment(\.devicePosture) private var posture
     @Environment(\.outerScreen) private var outerScreen
     @Environment(\.deviceFold) private var fold
+    @Environment(\.isDuo) private var isDuo
     /// What the form shows at once, above Save and the keyboard.
     @State private var room: CGFloat?
     @State private var hasAppeared = false
@@ -85,7 +87,7 @@ struct AddExpenseView: View {
                     ScrollView {
                         VStack(spacing: 24) {
                             if showsDraftBanner, !isBesideReceipt, let draft = appliedDraft {
-                                ReceiptDraftBanner(draft: DuoFeatures.twoPages ? draft.checked(with: restingAmount) : draft, context: .expense, themeColor: themeColor, isOnPage: outer.isOn) {
+                                ReceiptDraftBanner(draft: isDuo ? draft.checked(with: restingAmount) : draft, context: .expense, themeColor: themeColor, isOnPage: outer.isOn) {
                                     withAnimation { showsDraftBanner = false }
                                     form?.dismissReceipt()
                                 }
@@ -439,7 +441,8 @@ struct AddExpenseView: View {
     }
     
     private func saveExpense() {
-        guard let validAmount = amount, isValidAmount else { return }
+        // A second tap while the form closes must not save it twice.
+        guard !isSaved, let validAmount = amount, isValidAmount else { return }
         let money = Money(validAmount)
         
         let newExpense = Expense(
@@ -454,6 +457,7 @@ struct AddExpenseView: View {
         do {
             modelContext.insert(newExpense)
             try modelContext.save()
+            isSaved = true
 
             let generator = UINotificationFeedbackGenerator()
             generator.notificationOccurred(.success)
