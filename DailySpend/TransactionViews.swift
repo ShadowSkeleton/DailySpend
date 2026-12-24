@@ -35,6 +35,7 @@ struct AddExpenseView: View {
     @State private var didFold = false
     @Environment(\.devicePosture) private var posture
     @Environment(\.outerScreen) private var outerScreen
+    @Environment(\.deviceFold) private var fold
     /// What the form shows at once, above Save and the keyboard.
     @State private var room: CGFloat?
     @State private var hasAppeared = false
@@ -64,8 +65,10 @@ struct AddExpenseView: View {
     /// On an open iPhone Duo the page beside the form shows the receipt.
     private var isBesideReceipt: Bool { posture == .openFlat && form?.receipt != nil }
     /// After a scan the amount comes first: next to its receipt, or in sight on
-    /// the small outer screen.
-    private var isAmountFirst: Bool { isBesideReceipt || outer.isOn && showsDraftBanner && appliedDraft != nil }
+    /// the small outer screen and on half of the open one, beside another app.
+    private var isAmountFirst: Bool {
+        isBesideReceipt || (outer.isOn || fold != nil && posture == .compact) && showsDraftBanner && appliedDraft != nil
+    }
     private var outer: OuterForm { OuterForm(screen: outerScreen, isTypingAmount: isInputActive) }
 
     private enum FormSection: String {

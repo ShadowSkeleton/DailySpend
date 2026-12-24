@@ -148,6 +148,31 @@ final class ReceiptDropTests: XCTestCase {
         }
     }
 
+    // MARK: In front of the list on Home
+
+    private final class Event: UIEvent {
+        private let kind: EventType
+        init(_ kind: EventType) { self.kind = kind }
+        override var type: EventType { kind }
+    }
+
+    func testTheLayerInFrontOfTheListTakesOnlyDrags() throws {
+        let list = UIView(frame: CGRect(x: 0, y: 0, width: 300, height: 600)), layer = ReceiptDropView(frame: list.frame)
+        list.addSubview(layer)
+        let point = CGPoint(x: 150, y: 300)
+        // iOS has no public name for the event of a drag.
+        let drag = Event(try XCTUnwrap(UIEvent.EventType(rawValue: 9)))
+        XCTAssertNil(layer.hitTest(point, with: drag), "Off until it is allowed")
+        layer.isEnabled = true
+        XCTAssertIdentical(layer.hitTest(point, with: drag), layer)
+        XCTAssertNil(layer.hitTest(CGPoint(x: 400, y: 300), with: drag))
+        for kind in [UIEvent.EventType.touches, .motion, .remoteControl, .presses, .scroll, .hover, .transform] {
+            XCTAssertNil(layer.hitTest(point, with: Event(kind)), "\(kind.rawValue)")
+        }
+        XCTAssertNil(layer.hitTest(point, with: nil), "VoiceOver")
+        XCTAssertIdentical(list.hitTest(point, with: Event(.touches)), list)
+    }
+
     // MARK: Into the scan
 
     private struct Reader: ReceiptReading {
