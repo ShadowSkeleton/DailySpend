@@ -285,6 +285,8 @@ struct HomeExpenseRow: View {
     let expense: Expense
     let onEdit: (Expense) -> Void
     let onDelete: (Expense) -> Void
+    /// Among those that leave the fold when an iPhone Duo opens.
+    var place = 0
 
     var body: some View {
         Button {
@@ -299,6 +301,7 @@ struct HomeExpenseRow: View {
         .accessibilityHint(L10n.isZh ? "编辑这笔支出" : "Edit this expense")
         .background(Color(uiColor: .secondarySystemGroupedBackground))
         .cornerRadius(12)
+        .opensAsCard(place)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) {
                 onDelete(expense)
@@ -581,6 +584,7 @@ struct HomeHeaderView<Extra: View>: View {
                 .fill(cardBackground)
                 .shadow(color: .black.opacity(0.03), radius: 15, x: 0, y: 5)
         }
+        .modifier(OpeningMonthCard(fillsPage: fillsPage, color: cardBackground))
         .padding(.horizontal)
         .padding(.top, 8)
         .accessibilityAdjustableAction { direction in

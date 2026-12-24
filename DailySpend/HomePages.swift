@@ -298,6 +298,7 @@ private struct HomeMonthPage: View {
                                    themeColor: themeColor, isBudgetEnabled: isBudgetEnabled, budgetAmount: budgetAmount,
                                    categoryBudgets: categoryBudgets, monthlyExpenses: expenses, fillsPage: true, canPickMonth: form == nil) {
                         HomeMonthChart(month: month, expenses: expenses, choice: $choice, form: form, themeColor: themeColor)
+                            .opensGently(from: 0.2, to: 0.6)
                     }
                 }
                 .padding(.top, InsightsPages.top)
@@ -412,14 +413,21 @@ private struct HomeExpensesPage: View {
     let onAdd: () -> Void
     let onOpenSplitBill: () -> Void
 
+    /// The first cards leave the fold in this order.
+    private var places: [Expense.ID: Int] {
+        Dictionary(uniqueKeysWithValues: shown.prefix(6).enumerated().map { ($0.element.id, $0.offset) })
+    }
+
     var body: some View {
         if isEmpty {
             HomeEmptyState(onAddExpense: onAdd, onOpenSplitBill: onOpenSplitBill)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxHeight: .infinity)
+                .opensAsPage()
         } else {
             VStack(spacing: 8) {
                 HomeExpensesTitle(month: month, total: shown.reduce(Money.zero) { $0 + $1.money }, choice: $choice, themeColor: themeColor)
+                    .opensGently(from: 0, to: 0.5)
                 List {
                     if shown.isEmpty {
                         Text(L10n.noSpendDay)
@@ -431,13 +439,14 @@ private struct HomeExpensesPage: View {
                             .listRowBackground(Color.clear)
                     }
                     ForEach(shown) { expense in
-                        HomeExpenseRow(expense: expense, onEdit: onEdit, onDelete: onDelete)
+                        HomeExpenseRow(expense: expense, onEdit: onEdit, onDelete: onDelete, place: DuoFeatures.openingAnimation ? places[expense.id] ?? 6 : 0)
                     }
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
                 .disabled(isWaiting)
             }
+            .opensFromFold()
         }
     }
 }

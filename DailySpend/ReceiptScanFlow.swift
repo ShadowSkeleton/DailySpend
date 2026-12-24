@@ -174,6 +174,7 @@ private struct ReceiptScanningModifier: ViewModifier {
     let place: ReceiptReadingPlace
     @AppStorage("showScanTip") private var showScanTip = true
     @Environment(\.devicePosture) private var posture
+    @Environment(DuoOpeningMotion.self) private var motion: DuoOpeningMotion?
 
     func body(content: Content) -> some View {
         content
@@ -206,6 +207,7 @@ private struct ReceiptScanningModifier: ViewModifier {
                 }
             }
             .animation(.snappy, value: controller.isReading)
+            .onChange(of: controller.isReading) { _, isReading in motion?.isReadingReceipt = isReading }
             .alert(L10n.scanTipTitle, isPresented: $controller.isCameraTipPresented) {
                 Button(L10n.dontShowAgain) { showScanTip = false; controller.isCameraPresented = true }
                 Button(L10n.gotIt) { controller.isCameraPresented = true }

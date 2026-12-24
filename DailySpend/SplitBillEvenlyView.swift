@@ -168,7 +168,7 @@ struct SplitBillEvenlyView: View {
                 FoldAwarePanes {
                     billPage
                 } secondary: {
-                    resultPage.padding(.top, InsightsPages.top)
+                    resultPage.padding(.top, InsightsPages.top).opensAsPage()
                 }
             case .tabletop:
                 // The result faces everyone; the bill is under the hand.

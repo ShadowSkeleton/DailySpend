@@ -55,7 +55,7 @@ struct SettingsPages<First: View, Second: View>: View {
     var body: some View {
         // The stack lasts, so what is open stays open when the phone folds. A
         // new one would start by closing it.
-        FoldAwarePanes(lasting: .second) { firstPage } secondary: { stack }
+        FoldAwarePanes(lasting: .second) { firstPage } secondary: { stack.opensAsPage() }
             // Standing on a table, it is one list.
             .environment(\.devicePosture, isSplit ? .openFlat : .compact)
             .background(Color(uiColor: .systemGroupedBackground))

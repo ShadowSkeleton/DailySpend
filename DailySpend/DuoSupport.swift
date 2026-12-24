@@ -110,10 +110,12 @@ extension View {
     /// Tells everything inside how the phone is held. Without the switch
     /// nothing is read, and every device keeps today's layout. The switch can't
     /// change while the app runs, so neither branch ever replaces the other.
+    /// `opening` says whether the app is in front, and whether it is locked. It
+    /// is for the one view around everything, which opens with the phone.
     @ViewBuilder
-    func readsDevicePosture() -> some View {
+    func readsDevicePosture(opening: (() -> (isActive: Bool, isLocked: Bool))? = nil) -> some View {
         if DuoFeatures.twoPages {
-            modifier(DevicePostureReader())
+            modifier(DevicePostureReader(opening: opening))
         } else {
             self
         }
@@ -127,10 +129,15 @@ private struct DevicePostureReader: ViewModifier {
         var fold: DeviceFold?
     }
 
+    let opening: (() -> (isActive: Bool, isLocked: Bool))?
     @State private var reading = Reading()
+    @State private var motion = DuoFeatures.openingAnimation ? DuoOpeningMotion() : nil
+    @Environment(\.accessibilityReduceMotion) private var isStill
 
     func body(content: Content) -> some View {
         content
+            .modifier(HingeReader(motion: opening == nil ? nil : motion))
+            .environment(opening == nil ? nil : motion)
             .environment(\.devicePosture, reading.posture)
             .environment(\.outerScreen, reading.outerScreen)
             .environment(\.deviceFold, reading.fold)
@@ -143,7 +150,13 @@ private struct DevicePostureReader: ViewModifier {
                 return Reading(posture: posture,
                                outerScreen: OuterScreen(leading: insets.leading, trailing: insets.trailing, window: window, posture: posture),
                                fold: fold?.moved(by: proxy.frame(in: .global).origin))
-            } action: { reading = $0 }
+            } action: { new in
+                if let opening {
+                    let app = opening()
+                    motion?.postureChanged(from: reading.posture, to: new.posture, isActive: app.isActive, isLocked: app.isLocked, isStill: isStill)
+                }
+                reading = new
+            }
     }
 }
 

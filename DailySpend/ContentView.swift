@@ -54,7 +54,7 @@ struct ContentView: View {
             presentTourIfNeeded()
         }
         .onChange(of: isLocked) { _, _ in presentTourIfNeeded() }
-        .readsDevicePosture()
+        .readsDevicePosture { (isActive: scenePhase == .active && tourKind == nil, isLocked: isAppLockEnabled && isLocked) }
     }
 
     private var tabs: some View {
