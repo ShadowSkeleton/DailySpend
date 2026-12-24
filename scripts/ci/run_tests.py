@@ -21,6 +21,8 @@ DEBUG_ONLY_UI_TESTS = (
     "testCashReceiptsFillTheAmountDue",
     "testByItemScansAddOnsAndQuantities",
     "testFillingInReplacesAnAmountStillBeingTyped",
+    "testAScanAskedForDuringAFormStartsAfterIt",
+    "testQuickSplitTakesAScanWithAnotherNumberFormat",
     "testWhatsNewOffersABackupAfterAnUpdate",
     "testWhatsNewInChinese",
 )
