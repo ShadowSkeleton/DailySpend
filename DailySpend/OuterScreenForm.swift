@@ -79,6 +79,7 @@ struct OuterFormScrolling: ViewModifier {
     func body(content: Content) -> some View {
         content
             .scrollDismissesKeyboard(form.isAmountAlone ? .immediately : .interactively)
+            .modifier(DraggingEndsTyping(isOn: form.isAmountAlone))
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
             .onChange(of: form.isAmountAlone, initial: true) { _, isAlone in
                 if isAlone {
@@ -89,6 +90,22 @@ struct OuterFormScrolling: ViewModifier {
             }
             .animation(.snappy, value: form.isAmountAlone)
             .modifier(HiddenScrollEdge(isHidden: form.isAmountAlone))
+    }
+}
+
+/// The same with a keyboard connected to the phone. iOS then has no keypad to
+/// put away, so typing goes on, and the amount would stay where it was dragged.
+private struct DraggingEndsTyping: ViewModifier {
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollPhaseChange { _, phase in
+                if isOn && phase == .interacting { UIApplication.dismissKeyboard() }
+            }
+        } else {
+            content
+        }
     }
 }
 
