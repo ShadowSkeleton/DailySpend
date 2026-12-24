@@ -122,7 +122,16 @@ struct AddExpenseView: View {
                 if let prefilledDraft { apply(prefilledDraft) }
                 
                 if amount == nil {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { isInputActive = true }
+                    if #available(iOS 26.0, *) {
+                        // At once, so the keyboard comes up with the form. For
+                        // about a second after a tap, iOS 27 keeps drawing the
+                        // glass of the + button. A keyboard that is set up in
+                        // that time can wait for the drawing while the drawing
+                        // waits for it, and the app never answers again.
+                        isInputActive = true
+                    } else {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { isInputActive = true }
+                    }
                 }
             }
             .modifier(SettledKeyboardButton(isFocused: isInputActive, isShown: $showsKeyboardButton))
