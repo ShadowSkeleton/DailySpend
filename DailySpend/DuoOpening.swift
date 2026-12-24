@@ -127,6 +127,8 @@ final class DuoOpeningMotion {
     @ObservationIgnored weak var host: UIView?
     @ObservationIgnored private var opening = DuoOpening()
     @ObservationIgnored private var angle = 0.0
+    /// With Reduce Motion one short fade takes the place of all of it.
+    @ObservationIgnored private var isStill = false
     @ObservationIgnored private var lastClosed = -TimeInterval.infinity
     @ObservationIgnored private var watch: Task<Void, Never>?
 
@@ -135,7 +137,7 @@ final class DuoOpeningMotion {
     func hingeMoved(to angle: Double, isClosed: Bool) {
         self.angle = angle
         if isClosed { lastClosed = now }
-        if opening.move(to: angle, at: now) { go() }
+        if opening.move(to: angle, at: now), !isStill { go() }
     }
 
     /// Belongs to the same update as the new layout: its first frame is already
@@ -148,6 +150,7 @@ final class DuoOpeningMotion {
         let isCovered = isReadingReceipt || host?.window?.rootViewController?.presentedViewController != nil
         guard DuoOpening.Conditions(wasClosed: now - lastClosed < 0.6, isActive: isActive, isLocked: isLocked, isCovered: isCovered).allowsAnimation else { return }
         opening.start(at: now, angle: angle)
+        self.isStill = isStill
         set(0)
         isPlaying = true
         watch?.cancel()
@@ -415,6 +418,7 @@ struct OpeningRing: View {
     let parts: [(name: String, displayName: String, total: Double, color: Color)]
     let selected: String?
     let progress: Double
+    @Environment(\.accessibilityReduceMotion) private var isStill
 
     var body: some View {
         let sum = parts.reduce(0) { $0 + $1.total }
@@ -427,7 +431,7 @@ struct OpeningRing: View {
                     .opacity(selected == nil || selected == part.name ? 1 : 0.5)
             }
         }
-        .modifier(Sweep(progress: progress))
+        .modifier(Sweep(progress: isStill ? 1 : progress))
         .accessibilityHidden(true)
     }
 
