@@ -170,12 +170,12 @@ struct TypingThroughFolding<Field: Equatable>: ViewModifier {
                 typing.stopped = new == nil ? Date() : nil
             }
             .onChange(of: outerScreen == nil) { _, _ in typing.folded = Date() }
-            .task(id: typing.moment) {
-                guard typing.moment != nil, let last else { return }
+            .task(id: isAppLocked ? nil : typing.moment) {
+                guard !isAppLocked, typing.moment != nil, let last else { return }
                 // The keyboard is asked for once everything rests. Buttons that
                 // still move could stop the app, as in New Expense.
                 try? await Task.sleep(for: .milliseconds(1_000))
-                guard !Task.isCancelled, field == nil, !isAppLocked else { return }
+                guard !Task.isCancelled, field == nil else { return }
                 typing = FoldedWhileTyping()
                 resume(last)
             }

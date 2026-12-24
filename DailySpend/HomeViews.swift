@@ -134,17 +134,17 @@ struct HomeView: View {
                         }
                         .accessibilityLabel(L10n.isZh ? "导出账单" : "Export expenses")
                         .accessibilityHint(L10n.isZh ? "导出当前月份的账单 CSV 文件" : "Exports this month's expenses as a CSV file.")
-                        .disabled(areButtonsWaiting)
+                        .disabled(isReadingBesideButtons)
                     }
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
-                    let buttonColor = themeColor.opacity(areButtonsWaiting ? 0.35 : 1)
+                    let buttonColor = themeColor.opacity(isReadingBesideButtons ? 0.35 : 1)
                     HomeScanButton(controller: scanner, themeColor: buttonColor)
-                        .disabled(areButtonsWaiting)
+                        .disabled(isReadingBesideButtons)
                     Button(action: add) {
                         Image(systemName: "plus").font(.system(size: 20, weight: .bold)).foregroundStyle(buttonColor)
                     }
-                    .disabled(areButtonsWaiting)
+                    .disabled(isReadingBesideButtons)
                     .accessibilityLabel(L10n.isZh ? "添加账单" : "Add expense")
                     .accessibilityHint(L10n.isZh ? "手动记录一笔新支出" : "Record a new expense.")
                 }
@@ -203,8 +203,10 @@ struct HomeView: View {
     }
 
     /// On iPhone Duo the buttons are in a column of their own, which nothing
-    /// covers while a receipt is read, and not always while a form is open.
-    private var areButtonsWaiting: Bool { isDuo && (scanner.isReading || expenseSheet != nil) }
+    /// covers while a receipt is read. They must not change when a form opens:
+    /// their glass would move while iOS sets up the keyboard, and in iOS 27 that
+    /// can stop the app.
+    private var isReadingBesideButtons: Bool { isDuo && scanner.isReading }
 
     /// On two pages, Home stays in reach beside an open form. Another form must
     /// never take the place of one someone is typing in.

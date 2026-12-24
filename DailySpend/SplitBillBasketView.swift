@@ -39,6 +39,8 @@ struct SplitBillBasketView: View {
     /// iOS puts the keyboard away when the phone folds. That is not moving on,
     /// so the item being typed stays in its row.
     @State private var typing = FoldedWhileTyping()
+    @State private var typedNumbers = TypedNumbers()
+    @Environment(\.isDuo) private var isDuo
     @State private var addedByLeaving: (id: UUID, name: String, price: Double)?
 
 
@@ -137,6 +139,7 @@ struct SplitBillBasketView: View {
             }
         }
         .modifier(TypingThroughFolding(field: focusedField) { focusedField = $0 })
+        .environment(\.typedNumbers, isDuo ? typedNumbers : nil)
         .onReceive(session.objectWillChange) { _ in
             DispatchQueue.main.async { updateReceipt() }
         }
@@ -411,7 +414,7 @@ struct SplitAddItemRow: View {
 
             HStack(spacing: 2) {
                 Text(L10n.currencySymbol).font(.caption).foregroundStyle(.secondary)
-                NumberField("0", value: $price)
+                NumberField("0", value: $price, keptAs: "item price")
                     .keyboardType(.decimalPad)
                     .focused(focusedField, equals: .itemPrice)
                     .frame(width: 64)
@@ -450,7 +453,7 @@ struct SplitTotalsCard: View {
                 Spacer()
                 HStack(spacing: 4) {
                     Text(L10n.currencySymbol).foregroundStyle(.secondary)
-                    NumberField("0", value: $session.taxAmount)
+                    NumberField("0", value: $session.taxAmount, keptAs: "tax")
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
                         .focused(focusedField, equals: .tax)
