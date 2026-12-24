@@ -13,8 +13,14 @@ struct SplitBillBasketView: View {
     @Binding var resetTrigger: Bool
     var onUpdateReceiptData: ((ReceiptData) -> Void)?
     var onRequestShare: (() -> Void)?
+    var onRecord: ((SplitRecord) -> Void)?
     var isPreparingShare = false
+    /// What the tab keeps free at the top of the first of two pages.
+    var headerHeight: CGFloat = 0
 
+    @Environment(\.devicePosture) private var posture
+    /// What the second page shows.
+    @State private var page = SplitPage.people
     @StateObject private var session = SplitSession()
     @State private var scanner = ReceiptScanController()
     @State private var scanStatus = ReceiptIntelligenceStatus.current
@@ -31,8 +37,6 @@ struct SplitBillBasketView: View {
     @State private var newItemPrice: Double?
     @FocusState private var focusedField: SplitBasketFocusField?
 
-    // Added state to track which person is currently recording
-    @State private var recordingPerson: SplitPerson?
 
     private enum PersonEditor: Identifiable {
         case add
@@ -47,48 +51,39 @@ struct SplitBillBasketView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                scanSection.simultaneousGesture(finishItemOnTap)
-                peopleSection.simultaneousGesture(finishItemOnTap)
-                itemsSection
-                totalsSection.simultaneousGesture(finishItemOnTap)
-                summarySection.simultaneousGesture(finishItemOnTap)
-                exportSection
+        Group {
+            if posture == .compact {
+                ScrollView {
+                    VStack(spacing: 20) {
+                        scanSection.simultaneousGesture(finishItemOnTap)
+                        peopleSection.simultaneousGesture(finishItemOnTap)
+                        itemsSection
+                        SplitTotalsCard(session: session, focusedField: $focusedField, themeColor: themeColor)
+                            .padding(.horizontal)
+                            .simultaneousGesture(finishItemOnTap)
+                        SplitPeopleTotals(session: session, expandedPersonID: $expandedPersonID, themeColor: themeColor, onRecord: record)
+                            .padding(.horizontal)
+                            .simultaneousGesture(finishItemOnTap)
+                        SplitShareButton(session: session, isPreparing: isPreparingShare, themeColor: themeColor, onShare: share)
+                            .padding(.horizontal, 24)
+                            .padding(.bottom, 50)
+                    }
+                    .padding(.top, 8)
+                }
+            } else {
+                SplitItemPages(session: session, page: $page, draft: scannedDraft, scanStatus: scanStatus, scanner: scanner,
+                               expandedPersonID: $expandedPersonID, newItemName: $newItemName, newItemPrice: $newItemPrice,
+                               focusedField: $focusedField, canAddItem: hasPendingItem, isPreparingShare: isPreparingShare,
+                               headerHeight: headerHeight, themeColor: themeColor,
+                               onAddItem: addItem, onAddPerson: addPerson, onRename: rename, onRemoveItem: removeItem,
+                               onDismissDraft: { withAnimation { scannedDraft = nil } }, onRecord: record, onShare: share,
+                               finishItem: finishItemOnTap, question: ScannedItemsQuestion(draft: $draftAwaitingChoice, onChoose: apply))
             }
-            .padding(.top, 8)
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Color(uiColor: .systemGroupedBackground))
-        // Sheet for recording expense per person
-        .sheet(item: $recordingPerson) { person in
-            AddExpenseView(
-                themeColor: themeColor,
-                prefilledAmount: session.finalTotal(for: person),
-                prefilledNote: session.generateNote(for: person),
-                prefilledCategory: "Food",
-                prefilledDate: scannedDraft?.date,
-                onSave: {
-                    recordingPerson = nil
-                }
-            )
-        }
         .receiptScanning(scanner, themeColor: themeColor)
-        .confirmationDialog(
-            L10n.isZh ? "已有项目" : "This bill already has items",
-            isPresented: Binding(get: { draftAwaitingChoice != nil }, set: { if !$0 { draftAwaitingChoice = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button(L10n.isZh ? "替换现有项目" : "Replace Items", role: .destructive) {
-                if let draft = draftAwaitingChoice { apply(draft, replacingItems: true) }
-            }
-            Button(L10n.isZh ? "添加到现有项目" : "Add to Items") {
-                if let draft = draftAwaitingChoice { apply(draft, replacingItems: false) }
-            }
-            Button(L10n.cancel, role: .cancel) { draftAwaitingChoice = nil }
-        } message: {
-            Text(L10n.isZh ? "要用收据中的项目替换现有项目，还是添加到列表中？" : "Replace the current items with this receipt, or add its items to the list?")
-        }
+        .modifier(ScannedItemsQuestion(draft: $draftAwaitingChoice, isAsked: posture == .compact, onChoose: apply))
         .alert(personEditorTitle, isPresented: Binding(get: { personEditor != nil }, set: { if !$0 { personEditor = nil } })) {
             TextField(L10n.isZh ? "名字" : "Name", text: $personNameDraft)
                 .textInputAutocapitalization(.words)
@@ -101,6 +96,7 @@ struct SplitBillBasketView: View {
                     session.reset()
                     scannedDraft = nil
                     expandedPersonID = nil
+                    page = .people
                     updateReceipt()
                 }
                 resetTrigger = false
@@ -137,34 +133,9 @@ struct SplitBillBasketView: View {
                 withAnimation { scannedDraft = nil }
             }
             .padding(.horizontal)
-        } else if scanStatus.canReadItems {
-            HStack(spacing: 12) {
-                Image(systemName: "sparkles")
-                    .font(.title3)
-                    .foregroundStyle(themeColor)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.isZh ? "扫描收据" : "Scan a receipt")
-                        .font(.subheadline.weight(.semibold))
-                    Text(L10n.isZh ? "自动填写项目、税和小费" : "Fill in items, tax, and tip automatically")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
-                ReceiptScanButton(controller: scanner, themeColor: themeColor, title: L10n.isZh ? "扫描" : "Scan")
-            }
-            .padding(16)
-            .background(cardBackground, in: RoundedRectangle(cornerRadius: 16))
-            .padding(.horizontal)
-        } else if scanStatus == .appleIntelligenceOff || scanStatus == .modelDownloading {
-            Label(scanStatus == .appleIntelligenceOff
-                  ? (L10n.isZh ? "开启 Apple 智能后，可扫描收据自动填写项目。" : "Turn on Apple Intelligence to scan receipts into items.")
-                  : (L10n.isZh ? "Apple 智能下载完成后，即可扫描收据。" : "Receipt scanning will be ready when Apple Intelligence finishes downloading."),
-                  systemImage: "sparkles")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 24)
+        } else {
+            SplitScanPrompt(status: scanStatus, scanner: scanner, themeColor: themeColor)
+                .padding(.horizontal)
         }
     }
 
@@ -183,29 +154,12 @@ struct SplitBillBasketView: View {
             FlowLayout(spacing: 8) {
                 ForEach(session.people) { person in
                     PersonMenuChip(person: person, themeColor: themeColor, canRemove: session.canRemovePerson,
-                                   onRename: {
-                                       personNameDraft = person.name
-                                       personEditor = .rename(person)
-                                   },
+                                   onRename: { rename(person) },
                                    onRemove: {
                                        withAnimation { session.removePerson(id: person.id) }
                                    })
                 }
-                Button {
-                    personNameDraft = ""
-                    personEditor = .add
-                } label: {
-                    Label(L10n.isZh ? "添加" : "Add", systemImage: "plus")
-                        .font(.footnote.weight(.semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .foregroundStyle(themeColor)
-                        .overlay(Capsule().strokeBorder(themeColor.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4])))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(L10n.isZh ? "添加参与者" : "Add person")
-                .accessibilityIdentifier("split-add-person")
+                SplitAddPersonButton(themeColor: themeColor, action: addPerson)
             }
         }
         .padding(16)
@@ -242,35 +196,7 @@ struct SplitBillBasketView: View {
             }
 
             Divider()
-            // Add Item Input
-            HStack(spacing: 12) {
-                TextField(L10n.isZh ? "项目名称" : "Item name", text: $newItemName)
-                    .submitLabel(hasPendingItem ? .done : .next)
-                    .focused($focusedField, equals: .itemName)
-                    .onSubmit { hasPendingItem ? addItem() : (focusedField = .itemPrice) }
-                    .accessibilityIdentifier("split-item-name")
-
-                HStack(spacing: 2) {
-                    Text(L10n.currencySymbol).font(.caption).foregroundStyle(.secondary)
-                    NumberField("0", value: $newItemPrice)
-                        .keyboardType(.decimalPad)
-                        .focused($focusedField, equals: .itemPrice)
-                        .frame(width: 64)
-                        .accessibilityLabel(L10n.isZh ? "项目价格" : "Item price")
-                        .accessibilityIdentifier("split-item-price")
-                }
-                .padding(8)
-                .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 8))
-
-                Button(action: addItem) {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.title)
-                        .foregroundStyle(themeColor)
-                }
-                .disabled(!hasPendingItem)
-                .accessibilityLabel(L10n.isZh ? "添加项目" : "Add item")
-                .accessibilityIdentifier("split-add-item")
-            }
+            SplitAddItemRow(name: $newItemName, price: $newItemPrice, focusedField: $focusedField, canAdd: hasPendingItem, themeColor: themeColor, onAdd: addItem)
             .padding(16)
             .background(Color(uiColor: .tertiarySystemGroupedBackground).opacity(0.3))
         }
@@ -279,116 +205,39 @@ struct SplitBillBasketView: View {
         .padding(.horizontal)
     }
 
-    private var totalsSection: some View {
-        VStack(spacing: 16) {
-            HStack {
-                Label(L10n.isZh ? "税费" : "Tax", systemImage: "building.columns.fill")
-                    .font(.headline)
-                Spacer()
-                HStack(spacing: 4) {
-                    Text(L10n.currencySymbol).foregroundStyle(.secondary)
-                    NumberField("0", value: $session.taxAmount)
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.trailing)
-                        .focused($focusedField, equals: .tax)
-                        .accessibilityLabel(L10n.isZh ? "税费金额" : "Tax amount")
-                }
-                .frame(width: 110)
-                .padding(8)
-                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8))
-            }
-
-            Divider()
-
-            TipSelector(selection: $session.tipSelection,
-                        customPercentage: $session.customTipPercentage,
-                        fixedAmount: $session.customFixedTip,
-                        tipAmount: session.totalTipAmount,
-                        themeColor: themeColor,
-                        calculator: session.tipCalculator)
-
-            Divider()
-
-            if let message = session.settlementValidationMessage {
-                Label(message, systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityLabel(message)
-            }
-
-            HStack {
-                Text(L10n.isZh ? "总计" : "Grand Total")
-                    .font(.title3).fontWeight(.bold)
-                Spacer()
-                Text(session.grandTotal.formatted(.currency(code: L10n.currencyCode)))
-                    .font(.title2).fontWeight(.heavy)
-                    .foregroundStyle(themeColor)
-                    .contentTransition(.numericText())
-            }
-        }
-        .padding(20)
-        .background(cardBackground, in: RoundedRectangle(cornerRadius: 16))
-        .padding(.horizontal)
-    }
-
-    private var summarySection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(L10n.isZh ? "每人应付" : "Each Person Pays")
-                .font(.headline)
-                .padding(.horizontal, 4)
-            ForEach(session.people) { person in
-                PersonTotalCard(
-                    person: person,
-                    session: session,
-                    isExpanded: expandedPersonID == person.id,
-                    themeColor: themeColor,
-                    canRecord: session.isReadyToSettle,
-                    onToggle: {
-                        withAnimation(.snappy) {
-                            expandedPersonID = expandedPersonID == person.id ? nil : person.id
-                        }
-                    },
-                    onRecord: {
-                        commitPendingItem()
-                        UIApplication.dismissKeyboard()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                            // Use the freshest computed value when the sheet opens.
-                            recordingPerson = person
-                        }
-                    }
-                )
-            }
-        }
-        .padding(.horizontal)
-    }
-
-    private var exportSection: some View {
-        Button(action: {
-            commitPendingItem()
-            onRequestShare?()
-        }) {
-            HStack {
-                Image(systemName: "square.and.arrow.up")
-                Text(L10n.isZh ? "导出收据" : "Share Receipt")
-            }
-            .font(.headline)
-            .frame(maxWidth: .infinity)
-            .frame(height: 56)
-        }
-        .buttonStyle(.borderedProminent)
-        .tint(themeColor)
-        .disabled(!session.isReadyToSettle || isPreparingShare)
-        .opacity(session.isReadyToSettle && !isPreparingShare ? 1 : 0.45)
-        .accessibilityLabel(L10n.isZh ? "分享分账收据" : "Share split receipt")
-        .accessibilityHint(isPreparingShare
-            ? (L10n.isZh ? "正在准备收据" : "Preparing receipt")
-            : (session.settlementValidationMessage ?? "Shares the completed receipt."))
-        .padding(.horizontal, 24)
-        .padding(.bottom, 50)
-    }
-
     // MARK: - Logic Methods
+
+    private func addPerson() {
+        personNameDraft = ""
+        personEditor = .add
+    }
+
+    private func rename(_ person: SplitPerson) {
+        personNameDraft = person.name
+        personEditor = .rename(person)
+    }
+
+    private func removeItem(_ item: SplitItem) {
+        withAnimation {
+            page = session.page(removing: item.id)
+            session.removeItem(id: item.id)
+        }
+    }
+
+    private func record(_ person: SplitPerson) {
+        commitPendingItem()
+        UIApplication.dismissKeyboard()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            // Use the freshest computed value when the sheet opens.
+            onRecord?(SplitRecord(amount: session.finalTotal(for: person), note: session.generateNote(for: person),
+                                  category: "Food", date: scannedDraft?.date))
+        }
+    }
+
+    private func share() {
+        commitPendingItem()
+        onRequestShare?()
+    }
 
     /// Tapping anywhere outside the add row finishes the item being typed,
     /// like tapping outside a form closes its keyboard.
@@ -410,6 +259,8 @@ struct SplitBillBasketView: View {
     private func addItem() {
         guard commitPendingItem() else { return }
         focusedField = .itemName
+        // Its people are asked for on the second page.
+        if let item = session.items.last { page = .item(item.id) }
     }
 
     /// Adds the typed item, if it has a price, and clears the add row.
@@ -460,6 +311,7 @@ struct SplitBillBasketView: View {
         withAnimation {
             session.apply(draft, replacingItems: replacingItems)
             scannedDraft = draft
+            page = .scan
         }
         draftAwaitingChoice = nil
     }
@@ -472,6 +324,231 @@ struct SplitBillBasketView: View {
 }
 
 // MARK: - Subcomponents
+
+/// Asks what to do with a second receipt. It points at the view it belongs to.
+struct ScannedItemsQuestion: ViewModifier {
+    @Binding var draft: ReceiptDraft?
+    var isAsked = true
+    let onChoose: (_ draft: ReceiptDraft, _ replacingItems: Bool) -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            L10n.isZh ? "已有项目" : "This bill already has items",
+            isPresented: Binding(get: { isAsked && draft != nil }, set: { if !$0 { draft = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button(L10n.isZh ? "替换现有项目" : "Replace Items", role: .destructive) {
+                if let draft { onChoose(draft, true) }
+            }
+            Button(L10n.isZh ? "添加到现有项目" : "Add to Items") {
+                if let draft { onChoose(draft, false) }
+            }
+            Button(L10n.cancel, role: .cancel) { draft = nil }
+        } message: {
+            Text(L10n.isZh ? "要用收据中的项目替换现有项目，还是添加到列表中？" : "Replace the current items with this receipt, or add its items to the list?")
+        }
+    }
+}
+
+struct SplitAddPersonButton: View {
+    let themeColor: Color
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(L10n.isZh ? "添加" : "Add", systemImage: "plus")
+                .font(.footnote.weight(.semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .foregroundStyle(themeColor)
+                .overlay(Capsule().strokeBorder(themeColor.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4])))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L10n.isZh ? "添加参与者" : "Add person")
+        .accessibilityIdentifier("split-add-person")
+    }
+}
+
+/// Adds an item by hand. A price is enough.
+struct SplitAddItemRow: View {
+    @Binding var name: String
+    @Binding var price: Double?
+    var focusedField: FocusState<SplitBasketFocusField?>.Binding
+    let canAdd: Bool
+    let themeColor: Color
+    let onAdd: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            TextField(L10n.isZh ? "项目名称" : "Item name", text: $name)
+                .submitLabel(canAdd ? .done : .next)
+                .focused(focusedField, equals: .itemName)
+                .onSubmit { canAdd ? onAdd() : (focusedField.wrappedValue = .itemPrice) }
+                .accessibilityIdentifier("split-item-name")
+
+            HStack(spacing: 2) {
+                Text(L10n.currencySymbol).font(.caption).foregroundStyle(.secondary)
+                NumberField("0", value: $price)
+                    .keyboardType(.decimalPad)
+                    .focused(focusedField, equals: .itemPrice)
+                    .frame(width: 64)
+                    .accessibilityLabel(L10n.isZh ? "项目价格" : "Item price")
+                    .accessibilityIdentifier("split-item-price")
+            }
+            .padding(8)
+            .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 8))
+
+            Button(action: onAdd) {
+                Image(systemName: "plus.circle.fill")
+                    .font(.title)
+                    .foregroundStyle(themeColor)
+            }
+            .disabled(!canAdd)
+            .accessibilityLabel(L10n.isZh ? "添加项目" : "Add item")
+            .accessibilityIdentifier("split-add-item")
+        }
+    }
+}
+
+/// Tax, tip, anything still missing, and what it all comes to.
+struct SplitTotalsCard: View {
+    @ObservedObject var session: SplitSession
+    var focusedField: FocusState<SplitBasketFocusField?>.Binding
+    let themeColor: Color
+    var showsTotal = true
+    var tipColumns = 3
+    var isLow = false
+
+    var body: some View {
+        VStack(spacing: 16) {
+            HStack {
+                Label(L10n.isZh ? "税费" : "Tax", systemImage: "building.columns.fill")
+                    .font(.headline)
+                Spacer()
+                HStack(spacing: 4) {
+                    Text(L10n.currencySymbol).foregroundStyle(.secondary)
+                    NumberField("0", value: $session.taxAmount)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                        .focused(focusedField, equals: .tax)
+                        .accessibilityLabel(L10n.isZh ? "税费金额" : "Tax amount")
+                }
+                .frame(width: 110)
+                .padding(8)
+                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8))
+            }
+
+            Divider()
+
+            TipSelector(selection: $session.tipSelection,
+                        customPercentage: $session.customTipPercentage,
+                        fixedAmount: $session.customFixedTip,
+                        tipAmount: session.totalTipAmount,
+                        themeColor: themeColor,
+                        calculator: session.tipCalculator,
+                        columns: tipColumns,
+                        isLow: isLow)
+
+            if showsTotal || session.settlementValidationMessage != nil { Divider() }
+
+            if let message = session.settlementValidationMessage {
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel(message)
+            }
+
+            if showsTotal { SplitGrandTotal(session: session, themeColor: themeColor) }
+        }
+        .padding(20)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+struct SplitGrandTotal: View {
+    @ObservedObject var session: SplitSession
+    let themeColor: Color
+
+    var body: some View {
+        HStack {
+            Text(L10n.isZh ? "总计" : "Grand Total")
+                .font(.title3).fontWeight(.bold)
+            Spacer()
+            Text(session.grandTotal.formatted(.currency(code: L10n.currencyCode)))
+                .font(.title2).fontWeight(.heavy)
+                .foregroundStyle(themeColor)
+                .contentTransition(.numericText())
+        }
+    }
+}
+
+struct SplitPeopleTotals: View {
+    @ObservedObject var session: SplitSession
+    @Binding var expandedPersonID: UUID?
+    let themeColor: Color
+    var columns = 1
+    let onRecord: (SplitPerson) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L10n.isZh ? "每人应付" : "Each Person Pays")
+                .font(.headline)
+                .padding(.horizontal, 4)
+            if columns == 1 {
+                cards
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: columns), spacing: 12) { cards }
+            }
+        }
+    }
+
+    private var cards: some View {
+        ForEach(session.people) { person in
+            PersonTotalCard(
+                person: person,
+                session: session,
+                isExpanded: expandedPersonID == person.id,
+                themeColor: themeColor,
+                canRecord: session.isReadyToSettle,
+                onToggle: {
+                    withAnimation(.snappy) {
+                        expandedPersonID = expandedPersonID == person.id ? nil : person.id
+                    }
+                },
+                onRecord: { onRecord(person) }
+            )
+        }
+    }
+}
+
+struct SplitShareButton: View {
+    @ObservedObject var session: SplitSession
+    let isPreparing: Bool
+    let themeColor: Color
+    let onShare: () -> Void
+
+    var body: some View {
+        Button(action: onShare) {
+            HStack {
+                Image(systemName: "square.and.arrow.up")
+                Text(L10n.isZh ? "导出收据" : "Share Receipt")
+            }
+            .font(.headline)
+            .frame(maxWidth: .infinity)
+            .frame(height: 56)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(themeColor)
+        .disabled(!session.isReadyToSettle || isPreparing)
+        .opacity(session.isReadyToSettle && !isPreparing ? 1 : 0.45)
+        .accessibilityLabel(L10n.isZh ? "分享分账收据" : "Share split receipt")
+        .accessibilityHint(isPreparing
+            ? (L10n.isZh ? "正在准备收据" : "Preparing receipt")
+            : (session.settlementValidationMessage ?? "Shares the completed receipt."))
+    }
+}
 
 private struct PersonMenuChip: View {
     @ObservedObject var person: SplitPerson
@@ -525,7 +602,7 @@ struct SplitItemRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.name.isEmpty ? (L10n.isZh ? "项目" : "Item") : item.name)
                         .fontWeight(.medium)
-                    Text(priceCaption)
+                    Text(session.sharing(of: item))
                         .font(.caption)
                         .foregroundStyle(sharers.isEmpty ? Color.orange : Color.secondary)
                         .monospacedDigit()
@@ -540,7 +617,7 @@ struct SplitItemRow: View {
 
             FlowLayout(spacing: 6) {
                 ForEach(session.people) { person in
-                    PersonToggleChip(title: displayName(person),
+                    PersonToggleChip(title: person.displayName,
                                      isSelected: item.involvedPersonIDs.contains(person.id),
                                      themeColor: themeColor) {
                         session.togglePerson(person.id, inItem: item.id)
@@ -568,37 +645,42 @@ struct SplitItemRow: View {
     private var sharers: [SplitPerson] { session.peopleIncluded(in: item) }
 
     private var isEveryone: Bool { session.isEveryoneIncluded(in: item) }
+}
 
+extension SplitPerson {
+    var displayName: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? (L10n.isZh ? "未命名" : "Guest") : trimmed
+    }
+}
+
+extension SplitSession {
     /// Who shares the item, in words: "Everyone · $10.00 each", "Alex only".
-    private var priceCaption: String {
+    func sharing(of item: SplitItem) -> String {
+        let sharers = peopleIncluded(in: item)
         let price = item.price.formatted(.currency(code: L10n.currencyCode))
         let count = sharers.count
         guard count > 0 else {
             return L10n.isZh ? "\(price) · 请选择谁分摊" : "\(price) · Choose who shares this"
         }
         guard count > 1 else {
-            let name = displayName(sharers[0])
-            return session.people.count > 1 ? (L10n.isZh ? "\(price) · 仅\(name)" : "\(price) · \(name) only") : price
+            let name = sharers[0].displayName
+            return people.count > 1 ? (L10n.isZh ? "\(price) · 仅\(name)" : "\(price) · \(name) only") : price
         }
         let shares = Money.splitEvenly(Money(item.price), among: count)
         let each = shares[0].amount.formatted(.currency(code: L10n.currencyCode))
         // When cents don't divide evenly the first share is one cent larger.
         let prefix = shares.first == shares.last ? "" : "~"
         let who: String
-        if isEveryone {
+        if isEveryoneIncluded(in: item) {
             who = L10n.isZh ? "所有人" : "Everyone"
         } else if count == 2 {
-            who = L10n.isZh ? "\(displayName(sharers[0]))和\(displayName(sharers[1]))"
-                            : "\(displayName(sharers[0])) & \(displayName(sharers[1]))"
+            who = L10n.isZh ? "\(sharers[0].displayName)和\(sharers[1].displayName)"
+                            : "\(sharers[0].displayName) & \(sharers[1].displayName)"
         } else {
             who = L10n.isZh ? "\(count) 人" : "\(count) people"
         }
         return L10n.isZh ? "\(price) · \(who) · 每人 \(prefix)\(each)" : "\(price) · \(who) · \(prefix)\(each) each"
-    }
-
-    private func displayName(_ person: SplitPerson) -> String {
-        let trimmed = person.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? (L10n.isZh ? "未命名" : "Guest") : trimmed
     }
 }
 

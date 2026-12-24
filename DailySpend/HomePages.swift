@@ -81,10 +81,12 @@ extension Date {
     }
 }
 
-/// Puts a sheet over the second page of an open iPhone Duo and leaves the
-/// first one usable. Everywhere else it is the sheet it always was, and it
+/// Puts a sheet over the second page of an open iPhone Duo. Everywhere else it is the sheet it always was, and it
 /// stays the same sheet when the phone folds.
 struct SecondPagePresentation: ViewModifier {
+    /// Off where a tap on the first page would close the form, or change what
+    /// it was filled with.
+    var leavesFirstPageUsable = true
     @Environment(\.devicePosture) private var posture
     @Environment(\.deviceFold) private var fold
     /// iOS doesn't move an open form while the phone turns, so it is asked again
@@ -105,7 +107,7 @@ struct SecondPagePresentation: ViewModifier {
                 .presentationSizing(SecondPageSizing(page: isPage ? fold.map(Self.size(beside:)) : nil, turns: turns))
                 .presentationPlacement(isPage ? .trailing : .automatic)
                 .presentationDetents([.large])
-                .presentationBackgroundInteraction(isPage ? .enabled(upThrough: .large) : .disabled)
+                .presentationBackgroundInteraction(isPage && leavesFirstPageUsable ? .enabled(upThrough: .large) : .disabled)
                 .task(id: posture) {
                     try? await Task.sleep(for: .milliseconds(700))
                     if !Task.isCancelled { turns += 1 }

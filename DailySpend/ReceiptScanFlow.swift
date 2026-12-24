@@ -386,8 +386,8 @@ private struct ReceiptPaperShape: Shape {
     }
 }
 
-/// Shows what a scan filled in and anything that needs a second look.
-struct ReceiptDraftBanner: View {
+/// What a scan found, in words. Every layout says the same.
+struct ReceiptDraftWords {
     enum Context {
         case expense
         case split
@@ -395,86 +395,19 @@ struct ReceiptDraftBanner: View {
 
     let draft: ReceiptDraft
     let context: Context
-    let themeColor: Color
-    let onDismiss: () -> Void
 
-    var body: some View {
-        let warnings = self.warnings
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: statusSymbol(warnings: warnings))
-                .font(.title3)
-                .foregroundStyle(statusColor(warnings: warnings))
-                .frame(width: 28)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 6) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(statusTitle(warnings: warnings))
-                        .font(.subheadline.weight(.semibold))
-                    if !summary.isEmpty {
-                        Text(summary)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                if warnings.isEmpty && draft.isVerified {
-                    Text(L10n.isZh ? "小计、税和小费与收据上的总额一致。" : "Subtotal, tax, and tip add up to the total printed on the receipt.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                ForEach(warnings, id: \.self) { message in
-                    Label(message, systemImage: "exclamationmark.circle.fill")
-                        .font(.footnote)
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if hasScanIssues {
-                    Label(L10n.isZh ? "试试重新扫描：把整张收据平放，光线充足，四边都拍进去。重新扫描通常就能读对。"
-                                    : "Try scanning again: lay the whole receipt flat in good light with all four edges in view. A fresh scan usually fixes this.",
-                          systemImage: "arrow.clockwise")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                ForEach(notes, id: \.self) { message in
-                    Label(message, systemImage: "info.circle")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Text(disclaimer)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 2)
-                    .accessibilityIdentifier("receipt-ai-disclaimer")
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Button(action: onDismiss) {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.title3)
-                    .foregroundStyle(.tertiary)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(L10n.isZh ? "关闭提示" : "Dismiss")
-        }
-        .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
-        .overlay {
-            if !warnings.isEmpty {
-                RoundedRectangle(cornerRadius: 16).strokeBorder(Color.orange.opacity(0.35), lineWidth: 1)
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("receipt-draft-banner")
+    static var verified: String {
+        L10n.isZh ? "小计、税和小费与收据上的总额一致。" : "Subtotal, tax, and tip add up to the total printed on the receipt."
     }
 
-    // MARK: Status
+    static var rescan: String {
+        L10n.isZh ? "试试重新扫描：把整张收据平放，光线充足，四边都拍进去。重新扫描通常就能读对。"
+                  : "Try scanning again: lay the whole receipt flat in good light with all four edges in view. A fresh scan usually fixes this."
+    }
 
     /// Three plain states: checked and consistent, something to look at, or
     /// filled in without a way to check it.
-    private func statusTitle(warnings: [String]) -> String {
+    var title: String {
         if !warnings.isEmpty {
             return L10n.isZh
                 ? "保存前请核对 \(warnings.count) 处"
@@ -484,13 +417,13 @@ struct ReceiptDraftBanner: View {
         return L10n.isZh ? "已从收据填写" : "Filled from receipt"
     }
 
-    private func statusSymbol(warnings: [String]) -> String {
+    var symbol: String {
         if !warnings.isEmpty { return "exclamationmark.triangle.fill" }
         if draft.isVerified { return "checkmark.seal.fill" }
         return draft.source == .appleIntelligence ? "sparkles" : "doc.text.viewfinder"
     }
 
-    private func statusColor(warnings: [String]) -> Color {
+    func color(_ themeColor: Color) -> Color {
         if !warnings.isEmpty { return .orange }
         if draft.isVerified { return .green }
         return themeColor
@@ -498,14 +431,14 @@ struct ReceiptDraftBanner: View {
 
     /// A check failed on what was read, not just an older receipt date or
     /// another currency, which a new photo can't change.
-    private var hasScanIssues: Bool {
+    var hasScanIssues: Bool {
         draft.issues.contains { issue in
             if case .differentCurrency = issue { return false }
             return message(for: issue) != nil
         }
     }
 
-    private var disclaimer: String {
+    var disclaimer: String {
         // When a check failed, the rescan tip above already says this.
         let retry = hasScanIssues ? "" : (L10n.isZh ? "如有不对，请重新扫描整张收据。" : " If something looks off, scan the whole receipt again.")
         return draft.source == .appleIntelligence
@@ -514,7 +447,7 @@ struct ReceiptDraftBanner: View {
             : (L10n.isZh ? "在本机读取。保存前请核对金额。" : "Read on this device. Check the amount before saving.") + retry
     }
 
-    private var summary: String {
+    var summary: String {
         var parts: [String] = []
         if let merchant = draft.merchant { parts.append(merchant) }
         if !draft.items.isEmpty {
@@ -525,7 +458,7 @@ struct ReceiptDraftBanner: View {
     }
 
     /// Values that need checking before saving.
-    private var warnings: [String] {
+    var warnings: [String] {
         var messages: [String] = []
         // An older receipt saves into its own month, out of view on Home.
         if let date = draft.date, !Calendar.current.isDate(date, equalTo: Date(), toGranularity: .month) {
@@ -538,7 +471,7 @@ struct ReceiptDraftBanner: View {
     }
 
     /// What the scan did on the person's behalf; nothing here is a problem.
-    private var notes: [String] {
+    var notes: [String] {
         var messages: [String] = []
         if context == .split, let discount = draft.discountSpreadAcrossItems {
             let amount = discount.amount.formatted(.currency(code: L10n.currencyCode))
@@ -604,6 +537,85 @@ struct ReceiptDraftBanner: View {
         case .textTruncated:
             return L10n.isZh ? "收据很长，末尾的项目可能没有读到。" : "This receipt is long, so items near the end may be missing."
         }
+    }
+}
+
+/// Shows what a scan filled in and anything that needs a second look.
+struct ReceiptDraftBanner: View {
+    let draft: ReceiptDraft
+    let context: ReceiptDraftWords.Context
+    let themeColor: Color
+    let onDismiss: () -> Void
+
+    var body: some View {
+        let words = ReceiptDraftWords(draft: draft, context: context)
+        let warnings = words.warnings
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: words.symbol)
+                .font(.title3)
+                .foregroundStyle(words.color(themeColor))
+                .frame(width: 28)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(words.title)
+                        .font(.subheadline.weight(.semibold))
+                    if !words.summary.isEmpty {
+                        Text(words.summary)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if warnings.isEmpty && draft.isVerified {
+                    Text(ReceiptDraftWords.verified)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(warnings, id: \.self) { message in
+                    Label(message, systemImage: "exclamationmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if words.hasScanIssues {
+                    Label(ReceiptDraftWords.rescan, systemImage: "arrow.clockwise")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(words.notes, id: \.self) { message in
+                    Label(message, systemImage: "info.circle")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text(words.disclaimer)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 2)
+                    .accessibilityIdentifier("receipt-ai-disclaimer")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: onDismiss) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(.tertiary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L10n.isZh ? "关闭提示" : "Dismiss")
+        }
+        .padding(16)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .overlay {
+            if !warnings.isEmpty {
+                RoundedRectangle(cornerRadius: 16).strokeBorder(Color.orange.opacity(0.35), lineWidth: 1)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("receipt-draft-banner")
     }
 }
 

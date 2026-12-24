@@ -64,6 +64,11 @@ nonisolated enum DevicePosture: Equatable {
     /// 320 points wide. That also covers an app that shares the open screen.
     static let smallestPage: CGFloat = 320
 
+    /// Standing on a table, the keyboard takes the whole lower half, and both
+    /// pages share the upper one. A page lower than this has no room for more
+    /// than what is being typed.
+    static let typingPage: CGFloat = 260
+
     /// `size` and `fold` belong to the same view.
     init(fold: DeviceFold?, size: CGSize) {
         guard let fold else { self = .compact; return }

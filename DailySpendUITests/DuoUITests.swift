@@ -342,4 +342,283 @@ final class DuoUITests: XCTestCase {
         assertNothingOnTheFold("Six weeks")
         picture("41 Six weeks")
     }
+
+    // MARK: - Split Bill
+
+    @MainActor
+    private func addPerson(_ name: String) {
+        app.buttons["split-add-person"].firstMatch.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: patience))
+        alert.textFields.firstMatch.typeText(name)
+        alert.buttons["Save"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: patience))
+    }
+
+    @MainActor
+    private func addItem(_ name: String, _ price: String) {
+        let field = app.textFields["split-item-name"].firstMatch
+        field.tap()
+        field.typeText(name)
+        app.textFields["split-item-price"].firstMatch.tap()
+        app.textFields["split-item-price"].firstMatch.typeText(price)
+        app.buttons["split-add-item"].firstMatch.tap()
+    }
+
+    @MainActor
+    func testQuickSplitOnTwoPages() throws {
+        try open(tab: "Split Bill", ["-ui-test-receipt"])
+        let middle = app.windows.firstMatch.frame.midX
+        let bill = app.textFields["total-bill-amount"].firstMatch
+        XCTAssertTrue(bill.waitForExistence(timeout: patience))
+        XCTAssertLessThan(bill.frame.maxX, middle)
+        XCTAssertGreaterThan(app.buttons["Record My Share"].frame.minX, middle)
+        assertNothingOnTheFold("Quick Split")
+        bill.tap()
+        bill.typeText("86")
+        picture("50 Quick Split, typing")
+        app.buttons["keyboard-dismiss"].firstMatch.tap()
+        app.buttons["Add person"].firstMatch.tap()
+        app.buttons["Add person"].firstMatch.tap()
+        app.buttons["18%"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["$25.37"].waitForExistence(timeout: patience), "86.00 and 15.48, among 4")
+        picture("51 Quick Split")
+        app.buttons["Record My Share"].tap()
+        XCTAssertTrue(app.navigationBars["New Expense"].waitForExistence(timeout: patience))
+        XCTAssertGreaterThan(app.buttons["Cancel"].frame.minX, middle)
+        waitForAmount("25.37")
+        picture("52 Record My Share")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["New Expense"].waitForNonExistence(timeout: patience))
+        app.buttons["scan-receipt"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["receipt-ai-disclaimer"].waitForExistence(timeout: patience))
+        picture("53 Quick Split after a scan")
+        assertNothingOnTheFold("Quick Split after a scan")
+    }
+
+    @MainActor
+    func testByItemOnTwoPages() throws {
+        try open(tab: "Split Bill")
+        app.buttons["By Item"].firstMatch.tap()
+        let middle = app.windows.firstMatch.frame.midX
+        XCTAssertTrue(app.buttons["split-row-people"].waitForExistence(timeout: patience))
+        XCTAssertGreaterThan(app.buttons["split-add-person"].frame.minX, middle)
+        ["Alex", "Sam", "Kim"].forEach(addPerson)
+        picture("54 People")
+        addItem("Spicy Beef Noodles", "16.50")
+        picture("55 Typing items")
+        [("Dumplings", "18"), ("Scallion Pancake", "7.50"), ("Jasmine Tea", "4.50"), ("Mango Pudding", "6")].forEach { addItem($0.0, $0.1) }
+        app.buttons["keyboard-dismiss"].firstMatch.tap()
+        assertNothingOnTheFold("Items")
+
+        // The first item, then on with Next.
+        app.buttons.matching(identifier: "split-row-item").firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["$16.50 · Everyone · ~$4.13 each"].waitForExistence(timeout: patience))
+        app.buttons["item-select-all"].tap()
+        XCTAssertFalse(app.buttons["split-next"].isEnabled, "Someone has to share it")
+        picture("56 Nobody yet")
+        app.buttons["share-chip-Me"].tap()
+        app.buttons["split-next"].tap()
+        app.buttons["split-next"].tap()
+        XCTAssertTrue(app.staticTexts["Scallion Pancake"].firstMatch.waitForExistence(timeout: patience))
+        app.buttons["share-chip-Me"].tap()
+        app.buttons["share-chip-Kim"].tap()
+        picture("57 An item")
+        app.buttons["split-next"].tap()
+        app.buttons["split-next"].tap()
+        XCTAssertEqual(app.buttons["split-next"].label, "Tip & Total")
+        app.buttons["split-next"].tap()
+        XCTAssertTrue(app.staticTexts["Each Person Pays"].waitForExistence(timeout: patience))
+        picture("58 Tip and total")
+        assertNothingOnTheFold("Tip and total")
+        XCTAssertTrue(app.buttons["Share split receipt"].isEnabled)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Me, '")).firstMatch.tap()
+        picture("59 One person")
+        app.buttons["Record as Expense"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["New Expense"].waitForExistence(timeout: patience))
+        XCTAssertGreaterThan(app.buttons["Cancel"].frame.minX, middle)
+        picture("60 Record as Expense")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["New Expense"].waitForNonExistence(timeout: patience))
+
+        // Delete one: the next takes its place.
+        app.buttons.matching(identifier: "split-row-item").element(boundBy: 1).tap()
+        app.buttons["Delete item"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["$7.50 · Alex & Sam · $3.75 each"].firstMatch.waitForExistence(timeout: patience))
+        XCTAssertEqual(app.buttons.matching(identifier: "split-row-item").count, 4)
+    }
+
+    @MainActor
+    func testAScannedBillOnTwoPages() throws {
+        try open(tab: "Split Bill", ["-ui-test-receipt"])
+        app.buttons["By Item"].firstMatch.tap()
+        app.buttons["scan-receipt"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["split-row-scan"].waitForExistence(timeout: patience))
+        XCTAssertGreaterThan(app.staticTexts["receipt-ai-disclaimer"].frame.minX, app.windows.firstMatch.frame.midX)
+        assertNothingOnTheFold("A scanned bill")
+        picture("61 A scanned bill")
+        app.buttons["split-next"].tap()
+        picture("62 Its first item")
+        app.buttons["split-row-total"].tap()
+        XCTAssertTrue(app.staticTexts["Each Person Pays"].waitForExistence(timeout: patience))
+        picture("63 Its total")
+        // Again: replace or add.
+        app.buttons["scan-receipt"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Add to Items"].waitForExistence(timeout: patience))
+        picture("64 Replace or add")
+        app.buttons["Add to Items"].tap()
+        XCTAssertTrue(app.buttons["split-row-scan"].waitForExistence(timeout: patience))
+        picture("65 Both bills")
+        app.buttons["Dismiss"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["split-row-scan"].waitForNonExistence(timeout: patience))
+        picture("66 Scan dismissed")
+    }
+
+    @MainActor
+    func testSharingPrintsTheReceipt() throws {
+        try open(tab: "Split Bill", ["-ui-test-receipt"])
+        app.buttons["By Item"].firstMatch.tap()
+        app.buttons["scan-receipt"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["split-row-total"].waitForExistence(timeout: patience))
+        app.buttons["split-row-total"].tap()
+        app.buttons["Share split receipt"].tap()
+        let receipt = app.descendants(matching: .any)["printed-receipt"].firstMatch
+        XCTAssertTrue(receipt.waitForExistence(timeout: patience))
+        XCTAssertLessThan(receipt.frame.midX, app.windows.firstMatch.frame.midX)
+        let close = app.buttons["header.closeButton"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: patience), "iOS's share sheet")
+        picture("67 Sharing the receipt")
+        close.tap()
+        XCTAssertTrue(receipt.waitForNonExistence(timeout: patience), "The bill is back")
+        XCTAssertTrue(app.buttons["split-row-total"].isHittable)
+    }
+
+    @MainActor
+    func testSplitBillInOtherLanguagesSizesAndGroups() throws {
+        try open(tab: "分账", isChinese: true, ["-ui-test-receipt"])
+        app.buttons["按项分账"].firstMatch.tap()
+        app.buttons["scan-receipt"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["split-row-scan"].waitForExistence(timeout: patience))
+        assertNothingOnTheFold("Chinese")
+        picture("80 Chinese, scanned")
+        app.buttons["split-next"].tap()
+        picture("81 Chinese, an item")
+        app.buttons["split-row-total"].tap()
+        picture("82 Chinese, total")
+        app.terminate()
+
+        try open(tab: "Split Bill", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL", "-ui-test-receipt"])
+        app.buttons["scan-receipt"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["receipt-ai-disclaimer"].waitForExistence(timeout: patience))
+        picture("83 Larger text, Quick Split")
+        app.buttons["By Item"].firstMatch.tap()
+        app.buttons["scan-receipt"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["split-row-scan"].waitForExistence(timeout: patience))
+        app.buttons["split-next"].tap()
+        assertNothingOnTheFold("Larger text")
+        picture("84 Larger text, an item")
+        app.terminate()
+
+        XCUIDevice.shared.appearance = .dark
+        defer { XCUIDevice.shared.appearance = .light }
+        try open(tab: "Split Bill", ["-ui-test-receipt"])
+        app.buttons["By Item"].firstMatch.tap()
+        ["Alexandra Montgomery-Smith", "Sam", "Kim", "Lee", "Noor", "Ada", "Tom"].forEach(addPerson)
+        app.buttons["scan-receipt"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["split-next"].waitForExistence(timeout: patience))
+        app.buttons["split-next"].tap()
+        picture("85 Dark, eight people")
+        app.buttons["split-row-total"].tap()
+        picture("86 Dark, total")
+    }
+
+    // MARK: - Split Bill on a table
+
+    /// The phone stands like a small laptop: upright, and partly open.
+    @MainActor
+    private func openPropped(_ extra: [String] = []) throws {
+        app.launchArguments = ["-ui-testing", "-seed-demo-data", "-duo-two-pages", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + extra
+        app.launch()
+        let tab = app.buttons["Split Bill"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: patience))
+        let window = app.windows.firstMatch.frame
+        try XCTSkipUnless(window.width > 600 && window.height > 900, "Needs an iPhone Duo that stands on a table")
+        tab.tap()
+        try XCTSkipUnless(app.buttons["split-standard-view"].waitForExistence(timeout: 5), "Needs an iPhone Duo that stands on a table")
+    }
+
+    /// No control or text lies on the fold, which runs across the middle here.
+    @MainActor
+    private func assertNothingOnTheHinge(_ place: String) {
+        let middle = app.windows.firstMatch.frame.midY
+        let strip = (middle - 20)...(middle + 20)
+        for query in [app.buttons, app.staticTexts, app.textFields] {
+            for element in query.allElementsBoundByIndex where element.isHittable {
+                let frame = element.frame
+                // A list may end at the fold, with its last row cut off there.
+                XCTAssertFalse(strip.contains(frame.midY) || strip.contains(frame.minY), "\(place): \(element.label) at \(frame)")
+            }
+        }
+    }
+
+    @MainActor
+    func testQuickSplitOnATable() throws {
+        try openPropped(["-ui-test-receipt"])
+        let middle = app.windows.firstMatch.frame.midY
+        let bill = app.textFields["total-bill-amount"].firstMatch
+        XCTAssertGreaterThan(bill.frame.minY, middle, "Under the hand")
+        bill.tap()
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: patience))
+        bill.typeText("86")
+        // The keyboard takes the lower half, so the bill moves up.
+        let isUp = expectation(for: NSPredicate { _, _ in bill.frame.maxY < middle }, evaluatedWith: nil)
+        wait(for: [isUp], timeout: patience)
+        XCTAssertTrue(bill.isHittable)
+        picture("70 Table, typing")
+        app.buttons["keyboard-dismiss"].firstMatch.tap()
+        app.buttons["Add person"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["$32.97"].waitForExistence(timeout: patience), "86.00 and 12.90, among 3")
+        XCTAssertLessThan(app.staticTexts["$32.97"].frame.maxY, middle, "Facing everyone")
+        assertNothingOnTheHinge("Quick Split")
+        picture("71 Table, Quick Split")
+        app.buttons["scan-receipt"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["receipt-ai-disclaimer"].waitForExistence(timeout: patience))
+        picture("72 Table, Quick Split after a scan")
+    }
+
+    @MainActor
+    func testByItemOnATable() throws {
+        try openPropped()
+        app.buttons["By Item"].firstMatch.tap()
+        let middle = app.windows.firstMatch.frame.midY
+        XCTAssertGreaterThan(app.buttons["split-add-person"].frame.minY, middle)
+        ["Alex", "Sam", "Kim"].forEach(addPerson)
+        addItem("Spicy Beef Noodles", "16.50")
+        picture("73 Table, typing items")
+        [("Dumplings", "18"), ("Scallion Pancake", "7.50")].forEach { addItem($0.0, $0.1) }
+        app.buttons["keyboard-dismiss"].firstMatch.tap()
+        app.buttons.matching(identifier: "split-row-item").element(boundBy: 2).tap()
+        app.buttons["share-chip-Me"].tap()
+        XCTAssertTrue(app.staticTexts["$7.50 · 3 people · $2.50 each"].firstMatch.waitForExistence(timeout: patience))
+        assertNothingOnTheHinge("An item")
+        picture("74 Table, an item")
+        XCTAssertFalse(app.buttons["split-row-total"].exists, "Next leads there from the last item")
+        app.buttons["split-next"].tap()
+        XCTAssertTrue(app.staticTexts["Each Person Pays"].waitForExistence(timeout: patience))
+        XCTAssertLessThan(app.staticTexts["Each Person Pays"].frame.maxY, middle, "Facing everyone")
+        assertNothingOnTheHinge("Tip and total")
+        picture("75 Table, tip and total")
+        let total = app.staticTexts["$48.30"]
+        XCTAssertTrue(total.firstMatch.exists, "42.00 and 15%")
+
+        // The usual layout has the same bill, and leads back.
+        app.buttons["split-standard-view"].tap()
+        XCTAssertTrue(app.staticTexts["Tap names to choose who shares each item. One name makes it personal."].waitForExistence(timeout: patience))
+        picture("76 Standard view")
+        XCTAssertTrue(total.firstMatch.waitForExistence(timeout: patience))
+        app.buttons["split-standard-view"].tap()
+        XCTAssertTrue(app.buttons["split-row-items"].waitForExistence(timeout: patience))
+        app.buttons["split-row-items"].tap()
+        XCTAssertEqual(app.buttons.matching(identifier: "split-row-item").count, 3)
+    }
 }

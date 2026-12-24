@@ -22,14 +22,28 @@ enum SplitMode: String, CaseIterable {
     }
 }
 
+/// Someone's share, to be recorded as an expense.
+struct SplitRecord: Identifiable {
+    let id = UUID()
+    let amount: Double
+    let note: String
+    let category: String
+    let date: Date?
+    /// After it is saved.
+    var onSave: () -> Void = { }
+}
+
 struct SplitBillView: View {
     var themeColor: Color
     var goHome: (() -> Void)?
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.devicePosture) private var devicePosture
     
     @State private var splitMode: SplitMode = .evenly
     
     // Image Generation & Sharing State
+    /// The share being recorded as an expense.
+    @State private var record: SplitRecord?
     @State private var shareReceipt: ShareReceipt?
     @State private var isGeneratingImage = false
     @State private var showShareError = false
@@ -40,55 +54,153 @@ struct SplitBillView: View {
     // Communication with Children
     @State private var currentReceiptData: ReceiptData?
     @State private var triggerReset: Bool = false
-    
+
+    // Two pages
+    @State private var headerHeight: CGFloat = 0
+    /// Someone standing the phone on a table asked for the usual layout, for
+    /// this bill.
+    @State private var usesStandardView = false
+    @State private var printed: PrintedReceipt?
+    @State private var isPrintDone = false
+    @State private var isOnScreen = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var posture: DevicePosture {
+        devicePosture == .tabletop && usesStandardView ? .compact : devicePosture
+    }
+
+    private var modePicker: some View {
+        Picker(L10n.isZh ? "分账方式" : "Split method", selection: $splitMode) {
+            ForEach(SplitMode.allCases, id: \.self) { mode in
+                Text(mode.title).tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("split-mode-picker")
+    }
+
+    private var explanation: some View {
+        Text(splitMode.explanation)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .accessibilityIdentifier("split-mode-explanation")
+    }
+
+    /// Above the first page. The bar has the picker when the phone stands on a
+    /// table, where every line counts.
+    private var pageHeader: some View {
+        VStack(alignment: posture == .tabletop ? .center : .leading, spacing: 8) {
+            if posture == .openFlat {
+                HStack(spacing: 16) {
+                    Text(title).font(.headline).accessibilityAddTraits(.isHeader).padding(.leading, 4)
+                    Spacer(minLength: 0)
+                    modePicker.frame(maxWidth: 240)
+                }
+            }
+            explanation.padding(.horizontal, 4)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, posture == .openFlat ? InsightsPages.top : 4)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity, alignment: posture == .tabletop ? .center : .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
+    }
+
+    private var title: String { L10n.isZh ? "分账助手" : "Split Bill" }
+
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Picker(L10n.isZh ? "分账方式" : "Split method", selection: $splitMode) {
-                        ForEach(SplitMode.allCases, id: \.self) { mode in
-                            Text(mode.title).tag(mode)
+            ZStack(alignment: .top) {
+                // Also behind the keyboard of a phone that stands on a table.
+                Color(uiColor: .systemGroupedBackground).ignoresSafeArea()
+                VStack(spacing: 0) {
+                    if posture == .compact {
+                        VStack(alignment: .leading, spacing: 6) {
+                            modePicker
+                            explanation
+                        }
+                        .padding(.horizontal)
+                        .padding(.top, 10)
+                        .padding(.bottom, 12)
+                    }
+
+                    Group {
+                        if splitMode == .evenly {
+                            SplitBillEvenlyView(
+                                themeColor: themeColor,
+                                resetTrigger: $triggerReset,
+                                onFinish: goHome,
+                                onUpdateReceiptData: { data in currentReceiptData = data },
+                                onRequestShare: generateAndShareImage,
+                                onRecord: { record = $0 },
+                                isPreparingShare: isGeneratingImage,
+                                headerHeight: headerHeight
+                            )
+                        } else {
+                            SplitBillBasketView(
+                                themeColor: themeColor,
+                                resetTrigger: $triggerReset,
+                                onUpdateReceiptData: { data in currentReceiptData = data },
+                                onRequestShare: generateAndShareImage,
+                                onRecord: { record = $0 },
+                                isPreparingShare: isGeneratingImage,
+                                headerHeight: headerHeight
+                            )
                         }
                     }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("split-mode-picker")
-
-                    Text(splitMode.explanation)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("split-mode-explanation")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .padding(.horizontal)
-                .padding(.top, 10)
-                .padding(.bottom, 12)
-
-                Group {
-                    if splitMode == .evenly {
-                        SplitBillEvenlyView(
-                            themeColor: themeColor,
-                            resetTrigger: $triggerReset,
-                            onFinish: goHome,
-                            onUpdateReceiptData: { data in currentReceiptData = data },
-                            onRequestShare: generateAndShareImage,
-                            isPreparingShare: isGeneratingImage
-                        )
-                    } else {
-                        SplitBillBasketView(
-                            themeColor: themeColor,
-                            resetTrigger: $triggerReset,
-                            onUpdateReceiptData: { data in currentReceiptData = data },
-                            onRequestShare: generateAndShareImage,
-                            isPreparingShare: isGeneratingImage
-                        )
+                if posture != .compact {
+                    // It stays the same view while the pages under it change with
+                    // the way of splitting.
+                    FoldAwarePanes {
+                        ZStack {
+                            pageHeader.frame(maxHeight: .infinity, alignment: .top)
+                            if posture == .openFlat, let printed {
+                                PrintedReceiptPage(receipt: printed, isStill: isPrintDone, themeColor: themeColor, onSkip: finishPrinting)
+                                    .ignoresSafeArea()
+                                    .transition(.opacity)
+                            }
+                        }
+                    } secondary: {
+                        // The other page waits until the receipt is shared.
+                        if posture == .openFlat, printed != nil {
+                            Color(uiColor: .systemGroupedBackground)
+                                .opacity(shareReceipt == nil ? 0.01 : 0.7)
+                                .animation(.easeOut(duration: 0.25), value: shareReceipt == nil)
+                                .ignoresSafeArea()
+                                .accessibilityHidden(true)
+                        }
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .navigationTitle(L10n.isZh ? "分账助手" : "Split Bill")
+            // The bar above two pages is empty: its buttons are at the side.
+            .ignoresSafeArea(.container, edges: posture == .openFlat ? .top : [])
+            .environment(\.devicePosture, posture)
+            // Two pages have the title on their own first line.
+            .navigationTitle(posture == .openFlat ? "" : title)
             .navigationBarTitleDisplayMode(.inline)
             .background(Color(uiColor: .systemGroupedBackground))
             .animation(.snappy, value: splitMode)
             .toolbar {
+                if posture == .tabletop {
+                    ToolbarItem(placement: .principal) {
+                        HStack(spacing: 14) {
+                            Text(title).font(.headline)
+                            modePicker.frame(width: 230)
+                        }
+                    }
+                }
+                if devicePosture == .tabletop {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { withAnimation(.snappy) { usesStandardView.toggle() } } label: {
+                            Image(systemName: usesStandardView ? "rectangle.split.1x2" : "iphone")
+                        }
+                        .tint(.primary)
+                        .accessibilityLabel(usesStandardView ? (L10n.isZh ? "桌面视图" : "Table view") : (L10n.isZh ? "标准视图" : "Standard view"))
+                        .accessibilityIdentifier("split-standard-view")
+                    }
+                }
                 // Starting over is a reset, not a deletion of saved data, so
                 // it uses the standard reset symbol rather than a red trash can.
                 // While typing, the same spot puts the keyboard away instead,
@@ -101,13 +213,33 @@ struct SplitBillView: View {
                             Image(systemName: "arrow.counterclockwise")
                         }
                         .tint(.primary)
+                        // Its question would be in the way of the share sheet.
+                        .disabled(isGeneratingImage)
                         .accessibilityLabel(L10n.isZh ? "开始新的一单" : "Start a new split")
                     }
                 }
             }
             .modifier(KeyboardVisibilityReader(isVisible: $isKeyboardVisible))
+            .onAppear { isOnScreen = true }
+            .onDisappear { isOnScreen = false }
             
-            .sheet(item: $shareReceipt) { receipt in
+            // The form hangs here for both ways of splitting. On a view further in,
+            // iOS makes a new one when the phone folds, and what was typed is gone.
+            .sheet(item: $record) { record in
+                AddExpenseView(
+                    themeColor: themeColor,
+                    prefilledAmount: record.amount,
+                    prefilledNote: record.note,
+                    prefilledCategory: record.category,
+                    prefilledDate: record.date,
+                    onSave: {
+                        self.record = nil
+                        record.onSave()
+                    }
+                )
+                .modifier(SecondPagePresentation(leavesFirstPageUsable: false))
+            }
+            .sheet(item: $shareReceipt, onDismiss: { withAnimation(.snappy) { printed = nil } }) { receipt in
                 ShareSheet(items: [receipt.image]) { completed in
                     guard completed else { return }
                     Task { @MainActor in
@@ -115,12 +247,14 @@ struct SplitBillView: View {
                         showNewSplitConfirmation = true
                     }
                 }
+                .modifier(SecondPagePresentation())
             }
             // Clear Data Confirmation
             .alert(L10n.isZh ? "开始新的一单？" : "Start a New Split?", isPresented: $showNewSplitConfirmation) {
                 Button(L10n.isZh ? "保留数据" : "Keep Data", role: .cancel) { }
                 Button(L10n.isZh ? "清空表单" : "Clear Form", role: .destructive) {
                     triggerReset = true
+                    usesStandardView = false
                 }
             } message: {
                 Text(L10n.isZh ? "当前分账会保留，除非你确认清空表单。" : "Your current split stays intact unless you choose Clear Form.")
@@ -131,7 +265,8 @@ struct SplitBillView: View {
                 Text(shareErrorMessage)
             }
             .overlay {
-                if isGeneratingImage {
+                // On two pages the receipt itself shows that it is being made.
+                if isGeneratingImage && posture != .openFlat {
                     VStack(spacing: 10) {
                         ProgressView()
                         Text(L10n.isZh ? "正在准备收据…" : "Preparing receipt…")
@@ -160,6 +295,15 @@ struct SplitBillView: View {
             if let image = ReceiptImageExporter.image(data: data, scale: displayScale, accent: themeColor),
                image.size.width > 0,
                image.size.height > 0 {
+                if posture == .openFlat, let paper = ReceiptImageExporter.paper(data: data, scale: displayScale, accent: themeColor) {
+                    await print(image, paper: paper.image, paperEnd: paper.end)
+                    // Someone went to another tab in the meantime.
+                    guard isOnScreen else {
+                        printed = nil
+                        isGeneratingImage = false
+                        return
+                    }
+                }
                 shareReceipt = ShareReceipt(image: image)
             } else {
                 shareErrorMessage = L10n.isZh
@@ -171,13 +315,32 @@ struct SplitBillView: View {
             isGeneratingImage = false
         }
     }
+
+    /// Prints the receipt on the first page, up to the moment it is torn off.
+    private func print(_ image: UIImage, paper: UIImage, paperEnd: CGFloat) async {
+        isPrintDone = reduceMotion
+        let receipt = PrintedReceipt(image: image, paper: paper, paperEnd: paperEnd / image.size.height,
+                                     paperStart: ReceiptView.topMargin / image.size.height)
+        withAnimation(.easeOut(duration: 0.2)) { printed = receipt }
+        while !isPrintDone, Date().timeIntervalSince(receipt.start) < ReceiptPrint.sharing {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        // The paper still settles while the share sheet comes up.
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(ReceiptPrint.done - ReceiptPrint.sharing + 0.05))
+            if printed?.id == receipt.id { isPrintDone = true }
+        }
+    }
+
+    private func finishPrinting() { isPrintDone = true }
 }
 
 @MainActor
 enum ReceiptImageExporter {
+    /// `paperOnly` leaves out what is around the paper, at the same size.
     static func image(data: ReceiptData, scale: CGFloat, accent: Color = Color(red: 0, green: 0.78, blue: 0.7),
-                      dynamicTypeSize: DynamicTypeSize = .large) -> UIImage? {
-        let content = ReceiptView(data: data, accent: accent)
+                      dynamicTypeSize: DynamicTypeSize = .large, paperOnly: Bool = false) -> UIImage? {
+        let content = ReceiptView(data: data, accent: accent, paperOnly: paperOnly)
             .environment(\.colorScheme, .light)
             .environment(\.displayScale, scale)
             .environment(\.dynamicTypeSize, dynamicTypeSize)
@@ -193,16 +356,32 @@ enum ReceiptImageExporter {
                   size.width * size.height * scale * scale <= 24_000_000 else { return }
             let format = UIGraphicsImageRendererFormat()
             format.scale = scale
-            format.opaque = true
+            format.opaque = !paperOnly
             result = UIGraphicsImageRenderer(size: size, format: format).image { context in
-                UIColor.white.setFill()
-                context.fill(CGRect(origin: .zero, size: size))
+                if !paperOnly {
+                    UIColor.white.setFill()
+                    context.fill(CGRect(origin: .zero, size: size))
+                }
                 context.cgContext.translateBy(x: 0, y: size.height)
                 context.cgContext.scaleBy(x: 1, y: -1)
                 draw(context.cgContext)
             }
         }
         return result
+    }
+}
+
+extension ReceiptImageExporter {
+    /// The paper without its background, and how far down it reaches.
+    static func paper(data: ReceiptData, scale: CGFloat, accent: Color) -> (image: UIImage, end: CGFloat)? {
+        guard let image = image(data: data, scale: scale, accent: accent, paperOnly: true), let drawing = image.cgImage,
+              // One value for each row: whether anything is drawn there.
+              let rows = CGContext(data: nil, width: 1, height: drawing.height, bitsPerComponent: 8, bytesPerRow: 1,
+                                   space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return nil }
+        rows.draw(drawing, in: CGRect(x: 0, y: 0, width: 1, height: drawing.height))
+        guard let filled = rows.data?.assumingMemoryBound(to: UInt8.self),
+              let last = (0..<drawing.height).last(where: { filled[$0] > 0 }) else { return nil }
+        return (image, CGFloat(last + 1) / scale)
     }
 }
 
@@ -219,6 +398,9 @@ private struct ShareReceipt: Identifiable {
 struct ReceiptView: View {
     let data: ReceiptData
     var accent: Color = Color(red: 0, green: 0.78, blue: 0.7)
+    var paperOnly = false
+
+    static let topMargin: CGFloat = 26
 
     private let ink = Color(white: 0.11)
     private let muted = Color(white: 0.45)
@@ -242,20 +424,23 @@ struct ReceiptView: View {
             .background {
                 ShareReceiptPaper()
                     .fill(Color.white)
-                    .shadow(color: .black.opacity(0.08), radius: 14, y: 6)
+                    .shadow(color: .black.opacity(paperOnly ? 0 : 0.08), radius: 14, y: 6)
             }
 
             footer
                 .padding(.top, 16)
+                .opacity(paperOnly ? 0 : 1)
         }
         .padding(.horizontal, 18)
-        .padding(.vertical, 26)
+        .padding(.vertical, Self.topMargin)
         .frame(width: 375)
-        .background(
-            LinearGradient(colors: [accent.opacity(0.22), accent.opacity(0.07)],
-                           startPoint: .top, endPoint: .bottom)
-        )
-        .background(Color.white)
+        .background {
+            if !paperOnly {
+                LinearGradient(colors: [accent.opacity(0.22), accent.opacity(0.07)],
+                               startPoint: .top, endPoint: .bottom)
+                    .background(Color.white)
+            }
+        }
         .foregroundStyle(ink)
     }
 
