@@ -183,7 +183,7 @@ struct SplitBillEvenlyView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .receiptScanning(scanner, themeColor: themeColor)
+        .receiptScanning(scanner, themeColor: themeColor, progress: .secondPage)
         .onChange(of: resetTrigger) { _, shouldReset in
             if shouldReset {
                 withAnimation {
