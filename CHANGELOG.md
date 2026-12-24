@@ -29,6 +29,10 @@ for anyone coming from 2.0: neither was released on its own.
 
 - Saving a backup could hang when Files was closed and opened again within the
   same minute. Every backup now has a name of its own.
+- Some backups were saved but couldn't be restored: with two limits for one
+  category, the same expense twice after restoring on two phones that sync, or a
+  budget with a third decimal. Such files from 2.0 can be restored now, and every
+  new backup is checked before the app says it is saved.
 - An amount of six digits or more pushed New Expense off the screen.
 - After iOS's passcode sheet is closed, App Lock waits for a tap on Unlock
   instead of asking again at once.
@@ -38,7 +42,8 @@ for anyone coming from 2.0: neither was released on its own.
 - Insights in Chinese no longer ends with an English sentence, and counts one
   transaction as one.
 
-Nothing about how expenses, budgets, or backups are stored has changed.
+Nothing about how expenses and budgets are stored has changed, and backups keep
+their format.
 
 ## 2.0.2 (19)
 

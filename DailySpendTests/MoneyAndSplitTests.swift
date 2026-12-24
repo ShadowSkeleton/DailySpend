@@ -621,32 +621,104 @@ final class MoneyAndSplitTests: XCTestCase {
         XCTAssertEqual(expenses.first?.amount, 19)
     }
 
-    func testBackupRejectsInvalidMoneySettingsBeforeChangingStoredData() throws {
-        let container = try makeInMemoryContainer()
-        let context = ModelContext(container)
-        let existingID = UUID()
-        context.insert(Expense(id: existingID, amount: 19, category: "Food", note: "Keep me", date: Date()))
+    /// Settings rounds a budget only when it closes, so 2.0 could write one with
+    /// a third decimal into a backup, and then refuse the whole file.
+    func testAnOddBudgetNeverCostsTheExpenses() throws {
+        let odd = BackupSettings(isBudgetEnabled: true, budgetAmount: 12.345, alertThreshold: -3, dailyNotify: true, notifyTime: 60)
+        let context = ModelContext(try makeInMemoryContainer()), id = UUID()
+        let from20 = AppBackup(expenses: [ExpenseBackupItem(id: id, amount: 19, category: "Food", note: "Keep me", date: Date())], categoryBudgets: [], settings: odd)
+        let settings = try BackupRestorer.apply(ImportedBackup(backup: from20, isLegacy: false), mode: .replace, in: context)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<Expense>()).map(\.id), [id])
+        XCTAssertEqual(settings, odd.cleaned)
+        XCTAssertEqual(try XCTUnwrap(settings).budgetAmount, 12.35, accuracy: 0.011)
+        XCTAssertEqual(settings?.alertThreshold, 0)
+        // 2.1 writes it in whole cents, so 2.0 can read the file as well.
+        let written = try decode(AppBackup.data(from: context, settings: odd))
+        XCTAssertEqual(written.settings, odd.cleaned)
+        XCTAssertTrue(ExpenseInputValidator.isValidAmount(written.settings?.budgetAmount))
+    }
+
+    func testABackupWithABrokenReminderTimeChangesNothing() throws {
+        let context = ModelContext(try makeInMemoryContainer()), id = UUID()
+        context.insert(Expense(id: id, amount: 19, category: "Food", note: "Keep me", date: Date()))
         try context.save()
+        let settings = BackupSettings(isBudgetEnabled: true, budgetAmount: 10, alertThreshold: 10, dailyNotify: false, notifyTime: -1)
+        XCTAssertThrowsError(try BackupRestorer.apply(ImportedBackup(backup: AppBackup(expenses: [], categoryBudgets: [], settings: settings), isLegacy: false),
+                                                      mode: .replace, in: context))
+        XCTAssertEqual(try context.fetch(FetchDescriptor<Expense>()).map(\.id), [id])
+    }
 
-        let invalidSettings = BackupSettings(
-            isBudgetEnabled: true,
-            budgetAmount: 12.345,
-            alertThreshold: 10,
-            dailyNotify: false,
-            notifyTime: 0
-        )
-        let backup = AppBackup(expenses: [], categoryBudgets: [], settings: invalidSettings)
+    // MARK: Two records with one ID, or two limits for one category
 
-        XCTAssertThrowsError(
-            try BackupRestorer.apply(
-                ImportedBackup(backup: backup, isLegacy: false),
-                mode: .replace,
-                in: context
-            )
-        )
+    /// After one backup was restored on two phones that sync, or both set a
+    /// limit before they did. 2.0 saves such a backup and can't restore it.
+    private func insertDoubles(in context: ModelContext) throws -> UUID {
+        let id = UUID(), day = Date(timeIntervalSince1970: 1_700_000_000)
+        context.insert(Expense(id: id, amount: 10, category: "Food", note: "Lunch", date: day))
+        context.insert(Expense(id: id, amount: 12.5, category: "Food", note: "Lunch, edited", date: day.addingTimeInterval(1)))
+        context.insert(Expense(amount: 7, category: "Transport", note: "Bus", date: day.addingTimeInterval(2)))
+        context.insert(CategoryBudget(category: "Food", amount: 100))
+        context.insert(CategoryBudget(category: "Food", amount: 80))
+        try context.save()
+        return id
+    }
 
-        let expenses = try context.fetch(FetchDescriptor<Expense>())
-        XCTAssertEqual(expenses.map(\.id), [existingID])
+    private func decode(_ data: Data) throws -> AppBackup {
+        let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(AppBackup.self, from: data)
+    }
+
+    private func amounts(in context: ModelContext) throws -> [Double] {
+        try context.fetch(FetchDescriptor<Expense>()).map(\.amount).sorted()
+    }
+
+    func testASafetyBackupWithDoublesComesBackWhole() throws {
+        let settings = BackupSettings(isBudgetEnabled: false, budgetAmount: 0, alertThreshold: 0, dailyNotify: false, notifyTime: 0)
+        let old = ModelContext(try makeInMemoryContainer())
+        let id = try insertDoubles(in: old)
+        let safety = ImportedBackup(backup: try decode(AppBackup.data(from: old, settings: settings)), isLegacy: false)
+        XCTAssertEqual(safety.backup.expenses.count, 3, "Nothing is left out of the file")
+
+        // Replaced by something else, and then the safety backup again.
+        let other = AppBackup(expenses: [ExpenseBackupItem(id: UUID(), amount: 1, category: "Food", note: "", date: Date())], categoryBudgets: [], settings: settings)
+        try BackupRestorer.apply(ImportedBackup(backup: other, isLegacy: false), mode: .replace, in: old)
+        XCTAssertEqual(try amounts(in: old), [1])
+        XCTAssertTrue(try old.fetch(FetchDescriptor<CategoryBudget>()).isEmpty)
+        try BackupRestorer.apply(safety, mode: .replace, in: old)
+        XCTAssertEqual(try amounts(in: old), [7, 10, 12.5])
+        XCTAssertEqual(Set(try old.fetch(FetchDescriptor<Expense>()).map(\.id)).count, 3, "Each has an ID of its own now")
+        XCTAssertTrue(try old.fetch(FetchDescriptor<Expense>()).contains { $0.id == id })
+        XCTAssertEqual(try old.fetch(FetchDescriptor<CategoryBudget>()).count, 1)
+
+        // Restoring or merging it again adds nothing, on this phone or another.
+        for mode in [BackupRestoreMode.replace, .merge, .merge] {
+            try BackupRestorer.apply(safety, mode: mode, in: old)
+            XCTAssertEqual(try amounts(in: old), [7, 10, 12.5])
+        }
+        let new = ModelContext(try makeInMemoryContainer())
+        for _ in 0..<2 { try BackupRestorer.apply(safety, mode: .merge, in: new) }
+        XCTAssertEqual(try amounts(in: new), [7, 10, 12.5])
+    }
+
+    func testMergingOnThePhoneThatHasTheDoublesAddsNothing() throws {
+        let context = ModelContext(try makeInMemoryContainer())
+        _ = try insertDoubles(in: context)
+        let settings = BackupSettings(isBudgetEnabled: false, budgetAmount: 0, alertThreshold: 0, dailyNotify: false, notifyTime: 0)
+        let backup = ImportedBackup(backup: try decode(AppBackup.data(from: context, settings: settings)), isLegacy: false)
+        for mode in [BackupRestoreMode.merge, .replace, .merge] {
+            try BackupRestorer.apply(backup, mode: mode, in: context)
+            XCTAssertEqual(try amounts(in: context), [7, 10, 12.5])
+        }
+    }
+
+    func testReplaceLeavesNoSecondCopyBehind() throws {
+        let context = ModelContext(try makeInMemoryContainer())
+        let id = try insertDoubles(in: context)
+        let backup = AppBackup(expenses: [ExpenseBackupItem(id: id, amount: 3, category: "Food", note: "Only this", date: Date())],
+                               categoryBudgets: [CategoryBudgetBackupItem(category: "Food", amount: 50)], settings: nil)
+        try BackupRestorer.apply(ImportedBackup(backup: backup, isLegacy: false), mode: .replace, in: context)
+        XCTAssertEqual(try amounts(in: context), [3])
+        XCTAssertEqual(try context.fetch(FetchDescriptor<CategoryBudget>()).map(\.amount), [50])
     }
 
     func testProductionConfigurationUsesTheExplicitPrivateCloudKitContainer() {
