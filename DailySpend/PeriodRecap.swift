@@ -574,6 +574,15 @@ nonisolated enum RecapText {
         return moves.allSatisfy { saysUp ? $0 > .zero : $0 < .zero }
     }
 
+    /// The model sometimes answers a Chinese summary in English. One name in
+    /// the other language is fine; a Chinese character says about as much as
+    /// a few letters.
+    static func isInLanguage(ofChinese isChinese: Bool, _ text: String) -> Bool {
+        let han = text.unicodeScalars.filter { (0x4E00...0x9FFF).contains($0.value) }.count
+        let latin = text.unicodeScalars.filter { $0.isASCII && $0.properties.isAlphabetic }.count
+        return isChinese ? han * 2 > latin : han == 0
+    }
+
     /// Every number in the model's words must be one of the facts' numbers.
     /// A made-up or changed number means the code's own summary is shown.
     static func isFaithful(_ text: String, to facts: [String]) -> Bool {
@@ -625,7 +634,7 @@ nonisolated struct RecapWording: Codable, Equatable, Sendable {
     var factsSignature: String
 
     /// Raised when the wording changes, so saved summaries are rewritten too.
-    static let wordingVersion = 9
+    static let wordingVersion = 10
 
     static func signature(for facts: [String]) -> String {
         (["v\(wordingVersion)"] + facts).joined(separator: "\n")
@@ -664,7 +673,7 @@ nonisolated struct RecapWording: Codable, Equatable, Sendable {
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *), ReceiptIntelligenceStatus.current == .ready,
            let text = try? await RecapWriter().write(facts: facts),
-           RecapText.isSafeInsight(text, for: recap) {
+           RecapText.isInLanguage(ofChinese: L10n.isZh, text), RecapText.isSafeInsight(text, for: recap) {
             return RecapWording(text: text, isFromModel: true, factsSignature: signature)
         }
         #endif

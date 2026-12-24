@@ -10,14 +10,20 @@ struct SpendingTrendChart: View {
     var summary: PeriodRecap? = nil
     let cardBackground: Color
     let themeColor: Color
+    /// Draws one category of `expenses` in its own color, over the same dates.
+    var categoryName: String? = nil
+    /// Takes the height that is there instead of a fixed one.
+    var fillsHeight = false
 
     @State private var selectedDate: Date?
     @State private var selectedAmount: Double?
 
     struct TrendPoint: Identifiable {
-        let id = UUID()
         let date: Date
         let amount: Double
+        /// One point a day or month. A new identity at every redraw would
+        /// replace the whole line.
+        var id: Date { date }
     }
 
     var currentGranularity: Calendar.Component {
@@ -32,11 +38,24 @@ struct SpendingTrendChart: View {
         return Calendar.current.isDate(date, equalTo: sel, toGranularity: currentGranularity)
     }
 
-    var dateLabel: String { timeRange.displayName }
+    var dateLabel: String {
+        guard let categoryName else { return timeRange.displayName }
+        return "\(L10n.categoryName(categoryName)) · \(timeRange.displayName)"
+    }
+
+    /// The chart's color: the theme's, or that of the category it shows.
+    private var tint: Color {
+        categoryName.flatMap { name in Expense.categories.first { $0.name == name }?.color } ?? themeColor
+    }
 
     var trendData: [TrendPoint] {
-        let calendar = Calendar.current
-        let granularity = currentGranularity
+        Self.points(for: expenses, category: categoryName, granularity: currentGranularity)
+    }
+
+    /// One point for every day or month from the first expense to the last,
+    /// also when only one category counts.
+    static func points(for expenses: [Expense], category: String? = nil, granularity: Calendar.Component,
+                       calendar: Calendar = .current) -> [TrendPoint] {
         
         // 显式定义闭包类型，防止编译器超时
         let grouper: (Expense) -> Date = { expense in
@@ -56,7 +75,7 @@ struct SpendingTrendChart: View {
         if let first = sortedKeys.first, let last = sortedKeys.last {
             var current = first
             while current <= last {
-                let total = grouped[current]?.reduce(0) { $0 + $1.normalizedAmount } ?? 0
+                let total = grouped[current]?.reduce(0) { category == nil || $1.category == category ? $0 + $1.normalizedAmount : $0 } ?? 0
                 points.append(TrendPoint(date: current, amount: total))
                 if let next = calendar.date(byAdding: granularity, value: 1, to: current) {
                     current = next
@@ -110,7 +129,7 @@ struct SpendingTrendChart: View {
                 Spacer()
                 if let amount = selectedAmount, let date = selectedDate {
                     VStack(alignment: .trailing, spacing: 0) {
-                        Text(amount.formatted(.currency(code: L10n.currencyCode))).font(.headline).foregroundStyle(themeColor)
+                        Text(amount.formatted(.currency(code: L10n.currencyCode))).font(.headline).foregroundStyle(tint)
                         Text(date.formatted(
                             currentGranularity == .month
                             ? .dateTime.month(.wide).year()
@@ -130,16 +149,17 @@ struct SpendingTrendChart: View {
                     ForEach(trendData) { item in
                         AreaMark(x: .value("Date", item.date, unit: currentGranularity), y: .value("Amount", item.amount))
                             .interpolationMethod(.monotone)
-                            .foregroundStyle(LinearGradient(colors: [themeColor.opacity(0.3), themeColor.opacity(0.0)], startPoint: .top, endPoint: .bottom))
+                            .foregroundStyle(LinearGradient(colors: [tint.opacity(0.3), tint.opacity(0.0)], startPoint: .top, endPoint: .bottom))
                         LineMark(x: .value("Date", item.date, unit: currentGranularity), y: .value("Amount", item.amount))
-                            .interpolationMethod(.monotone).foregroundStyle(themeColor).lineStyle(StrokeStyle(lineWidth: 3))
+                            .interpolationMethod(.monotone).foregroundStyle(tint).lineStyle(StrokeStyle(lineWidth: 3))
                         if isDateSelected(item.date) {
                             PointMark(x: .value("Date", item.date, unit: currentGranularity), y: .value("Amount", item.amount))
-                                .foregroundStyle(themeColor).symbolSize(100)
+                                .foregroundStyle(tint).symbolSize(100)
                         }
                     }
                 }
-                .frame(height: 220)
+                .frame(height: fillsHeight ? nil : 220)
+                .frame(minHeight: fillsHeight ? 120 : nil, maxHeight: fillsHeight ? .infinity : nil)
                 .chartXSelection(value: $selectedDate)
                 .onChange(of: selectedDate) { _, newValue in
                     if let date = newValue {

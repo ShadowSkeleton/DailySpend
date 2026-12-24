@@ -58,6 +58,17 @@ final class DuoSupportTests: XCTestCase {
         XCTAssertEqual(pages(393, 852, .compact, nil), [CGRect(x: 0, y: 0, width: 393, height: 852)])
     }
 
+    /// iOS keeps its column of buttons on one side only. Whichever it is, the
+    /// pages meet at the fold and not in the middle of what is left.
+    func testTheColumnOfButtonsCanBeOnEitherSide() {
+        let inWindow = fold(455.5, 0, 40, 669)
+        func widths(columnOnTheLeft left: CGFloat) -> [CGFloat] {
+            pages(867, 635, .openFlat, inWindow.moved(by: CGPoint(x: -left, y: 0))).map(\.width)
+        }
+        XCTAssertEqual(widths(columnOnTheLeft: 0), [475.5, 391.5])
+        XCTAssertEqual(widths(columnOnTheLeft: 84), [391.5, 475.5])
+    }
+
     /// While the phone turns, iOS reports the fold from before for a moment.
     func testAFoldFromAnotherDirectionIsNotUsed() {
         for wrong in [nil, fold(0, 373.5, 669, 40), fold(900, 0, 40, 669), fold(-60, 0, 40, 669)] {
