@@ -225,4 +225,18 @@ final class DuoOpeningTests: XCTestCase {
         XCTAssertEqual(DuoOpening.places(of: [one, other, one]), [one: 0, other: 1])
         XCTAssertEqual(DuoOpening.places(of: (0..<9).map { _ in UUID() }).count, 6)
     }
+
+    /// "12." goes on as "12." after folding, so a 5 makes 12.5. Without folding,
+    /// "1,2" is shown as the 12 it means.
+    func testTypedTextComesBackOnlyRightAfterFolding() {
+        let numbers = TypedNumbers(), now = Date()
+        numbers.texts["price"] = "12."
+        XCTAssertNil(numbers.text(for: "price", value: 12, now: now), "Never folded")
+        numbers.folded = now
+        XCTAssertEqual(numbers.text(for: "price", value: 12, now: now.addingTimeInterval(1.2)), "12.")
+        XCTAssertNil(numbers.text(for: "price", value: 30, now: now), "Another number is there by now")
+        XCTAssertNil(numbers.text(for: "price", value: nil, now: now), "The item was added")
+        XCTAssertNil(numbers.text(for: "tax", value: 12, now: now))
+        XCTAssertNil(numbers.text(for: "price", value: 12, now: now.addingTimeInterval(10)))
+    }
 }

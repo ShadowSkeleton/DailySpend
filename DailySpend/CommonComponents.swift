@@ -98,6 +98,14 @@ struct CategoryButton: View {
 /// What was typed in fields that are made again when an iPhone Duo folds.
 final class TypedNumbers {
     var texts: [String: String] = [:]
+    var folded: Date?
+
+    /// The text to go on with, right after folding. Any other time a field
+    /// shows its number the usual way.
+    func text(for field: String, value: Double?, now: Date = Date()) -> String? {
+        guard let folded, now.timeIntervalSince(folded) < 4, let value, let typed = texts[field], NumberField.number(from: typed) == value else { return nil }
+        return typed
+    }
 }
 
 extension EnvironmentValues {
@@ -191,7 +199,7 @@ struct NumberField: View {
                     // not "12.00", or a 5 would come after the cents.
                     if let moment = typing.moment, Date().timeIntervalSince(moment) < 3, Self.number(from: unfinished) == value { text = unfinished }
                     typing = FoldedWhileTyping()
-                    if let keptAs, let typed = typedNumbers?.texts[keptAs], let value, Self.number(from: typed) == value { text = typed }
+                    if let keptAs, let typed = typedNumbers?.text(for: keptAs, value: value) { text = typed }
                     lastTyped = text
                 } else {
                     unfinished = text

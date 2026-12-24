@@ -132,6 +132,7 @@ struct SplitBillBasketView: View {
         }
         .onChange(of: posture) { _, _ in
             typing.folded = Date()
+            typedNumbers.folded = Date()
             if typing.moment != nil, let item = addedByLeaving {
                 session.removeItem(id: item.id)
                 (newItemName, newItemPrice) = (item.name, item.price)
