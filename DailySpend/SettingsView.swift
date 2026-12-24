@@ -302,7 +302,7 @@ struct SettingsView: View {
         Section {
             Button { showWhatsNew = true } label: {
                 Label {
-                    Text(L10n.isZh ? "DailySpend 2.0 新功能" : "What’s New in DailySpend 2.0")
+                    Text(L10n.isZh ? "DailySpend 新功能" : "What’s New in DailySpend")
                         .foregroundStyle(.primary)
                 } icon: {
                     Image(systemName: "sparkles")

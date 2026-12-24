@@ -498,10 +498,10 @@ private struct TourPageView: View {
     private var backupTitle: String {
         let count = kind.expenseCount
         if L10n.isZh {
-            return count > 0 ? "你的 \(count) 笔账单都在" : "欢迎使用 DailySpend 2.0"
+            return count > 0 ? "你的 \(count) 笔账单都在" : "欢迎使用 DailySpend"
         }
         switch count {
-        case 0: return "Welcome to DailySpend 2.0"
+        case 0: return "Welcome to DailySpend"
         case 1: return "Your expense is all here"
         default: return "Your \(count) expenses are all here"
         }
