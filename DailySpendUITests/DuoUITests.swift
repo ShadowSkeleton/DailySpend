@@ -13,7 +13,7 @@ final class DuoUITests: XCTestCase {
 
     @MainActor
     private func open(tab: String, isChinese: Bool = false, _ extra: [String] = []) throws {
-        app.launchArguments = ["-ui-testing", "-seed-demo-data", "-duo-two-pages",
+        app.launchArguments = ["-ui-testing", "-seed-demo-data", "-duo-two-pages", "-duo-opening",
                                "-AppleLanguages", isChinese ? "(zh-Hans)" : "(en)", "-AppleLocale", isChinese ? "zh_CN" : "en_US"] + extra
         app.launch()
         let button = app.buttons[tab].firstMatch
@@ -962,7 +962,7 @@ final class DuoUITests: XCTestCase {
     /// The phone is closed. These also run with the suite on a closed Duo.
     @MainActor
     private func openClosed(isChinese: Bool = false, _ extra: [String] = []) throws {
-        app.launchArguments = ["-ui-testing", "-seed-demo-data", "-duo-two-pages",
+        app.launchArguments = ["-ui-testing", "-seed-demo-data", "-duo-two-pages", "-duo-opening",
                                "-AppleLanguages", isChinese ? "(zh-Hans)" : "(en)", "-AppleLocale", isChinese ? "zh_CN" : "en_US"] + extra
         app.launch()
         XCTAssertTrue(app.buttons["home-scan-receipt"].firstMatch.waitForExistence(timeout: patience))
@@ -1151,7 +1151,7 @@ final class DuoUITests: XCTestCase {
     /// The phone stands like a small laptop: upright, and partly open.
     @MainActor
     private func openPropped(_ extra: [String] = []) throws {
-        app.launchArguments = ["-ui-testing", "-seed-demo-data", "-duo-two-pages", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + extra
+        app.launchArguments = ["-ui-testing", "-seed-demo-data", "-duo-two-pages", "-duo-opening", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + extra
         app.launch()
         let tab = app.buttons["Split Bill"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: patience))
