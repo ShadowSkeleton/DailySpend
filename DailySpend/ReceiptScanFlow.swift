@@ -102,6 +102,27 @@ final class ReceiptScanController {
         photo = []
     }
 
+    /// Not while something is being read or asked.
+    var canRead: Bool {
+        !isReading && errorMessage == nil && !isCameraPresented && !isPhotoPickerPresented && !isCameraTipPresented
+    }
+
+    /// From here on, a dropped receipt is a picked photo.
+    func read(dropped: [DroppedReceipt]) {
+        guard canRead, let first = dropped.first else { return }
+        guard dropped.count == 1 else {
+            errorMessage = DroppedReceipt.Refusal.several.message
+            return
+        }
+        switch first.page {
+        case .success(let page):
+            ReceiptReader.prepare()
+            read([page])
+        case .failure(let refusal):
+            errorMessage = refusal.message
+        }
+    }
+
     func readSelectedPhoto() {
         guard let item = photoSelection else { return }
         photoSelection = nil
@@ -744,7 +765,7 @@ struct ReceiptDraftBanner: View {
     }
 }
 
-extension CGImagePropertyOrientation {
+nonisolated extension CGImagePropertyOrientation {
     init(_ orientation: UIImage.Orientation) {
         switch orientation {
         case .up: self = .up

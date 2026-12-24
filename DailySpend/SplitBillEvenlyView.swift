@@ -184,6 +184,7 @@ struct SplitBillEvenlyView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .receiptScanning(scanner, themeColor: themeColor, progress: .secondPage)
+        .receiptDropTarget(scanner, themeColor: themeColor, isEnabled: !isPreparingShare)
         .onChange(of: resetTrigger) { _, shouldReset in
             if shouldReset {
                 withAnimation {

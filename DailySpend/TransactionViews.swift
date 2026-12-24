@@ -141,6 +141,7 @@ struct AddExpenseView: View {
             }
             // The page beside it shows the reading. Cancel still works.
             .disabled(scanner.isReading && form != nil && posture == .openFlat)
+            .receiptDropTarget(scanner, themeColor: themeColor)
             .navigationTitle(L10n.newExpense)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

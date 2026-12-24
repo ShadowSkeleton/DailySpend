@@ -97,6 +97,7 @@ struct ContentView: View {
         // A visual shield alone is not enough: keep VoiceOver from reaching
         // financial values behind App Lock as well.
         .accessibilityHidden(isAppLockEnabled && isLocked)
+        .environment(\.isAppLocked, isAppLockEnabled && isLocked)
         // Never leave transaction content visible in the app switcher. If a
         // person chooses App Lock, require their device authentication again
         // whenever DailySpend becomes active.

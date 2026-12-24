@@ -83,6 +83,7 @@ struct SplitBillBasketView: View {
         .scrollDismissesKeyboard(.interactively)
         .background(Color(uiColor: .systemGroupedBackground))
         .receiptScanning(scanner, themeColor: themeColor, progress: .secondPage)
+        .receiptDropTarget(scanner, themeColor: themeColor, isEnabled: draftAwaitingChoice == nil && !isPreparingShare)
         .modifier(ScannedItemsQuestion(draft: $draftAwaitingChoice, isAsked: posture == .compact, onChoose: apply))
         .alert(personEditorTitle, isPresented: Binding(get: { personEditor != nil }, set: { if !$0 { personEditor = nil } })) {
             TextField(L10n.isZh ? "名字" : "Name", text: $personNameDraft)

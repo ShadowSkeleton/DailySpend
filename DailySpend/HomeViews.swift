@@ -120,6 +120,8 @@ struct HomeView: View {
                     .scrollContentBackground(.hidden)
                 }
             }
+            // An open form takes them itself.
+            .receiptDropTarget(scanner, themeColor: themeColor, isEnabled: expenseSheet == nil, isList: posture != .openFlat)
             // Two pages have the title on their own first line.
             .navigationTitle(posture == .openFlat ? "" : "DailySpend")
             .toolbarBackground(backgroundColor, for: .navigationBar)
