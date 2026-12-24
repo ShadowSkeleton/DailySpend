@@ -100,16 +100,19 @@ struct NumberField: View {
     /// The number for an empty field. When there is one, text that isn't a
     /// number changes nothing.
     private let emptyValue: Double?
+    /// The font for what the field shows, for one that adapts to it.
+    private let font: ((String) -> Font)?
     @State private var text = ""
     /// The text the field last handed over, or showed when editing began.
     @State private var lastTyped = ""
     @FocusState private var isFocused: Bool
 
-    init(_ placeholder: String, value: Binding<Double?>, minimumFractionDigits: Int = 0) {
+    init(_ placeholder: String, value: Binding<Double?>, minimumFractionDigits: Int = 0, font: ((String) -> Font)? = nil) {
         self.placeholder = placeholder
         _value = value
         self.minimumFractionDigits = minimumFractionDigits
         emptyValue = nil
+        self.font = font
     }
 
     /// For a number that is always there. An empty field means 0, as its
@@ -119,6 +122,7 @@ struct NumberField: View {
         _value = Binding(get: { value.wrappedValue }, set: { value.wrappedValue = $0 ?? 0 })
         minimumFractionDigits = 0
         emptyValue = 0
+        font = nil
     }
 
     /// The number changes in the same step as the text, so a button never uses
@@ -143,6 +147,7 @@ struct NumberField: View {
 
     var body: some View {
         TextField(placeholder, text: typedText)
+            .transformEnvironment(\.font) { if let font { $0 = font(text) } }
             .focused($isFocused)
             .onAppear { if !isFocused { text = shown(value) } }
             // Filled in by a receipt, Quick Add, or a split, not by typing

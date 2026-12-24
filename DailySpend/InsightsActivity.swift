@@ -56,14 +56,6 @@ struct CalendarView: View {
     var isCompact = false
     @State private var cachedExpenses: [Date: Double] = [:]
 
-    var colorBenchmark: Double {
-        let dailyTotals = cachedExpenses.values.filter { $0 > 0 }.sorted()
-        guard !dailyTotals.isEmpty else { return 100.0 }
-        let index = Int(Double(dailyTotals.count) * 0.9)
-        if index < dailyTotals.count { return dailyTotals[index] }
-        return dailyTotals.last ?? 100.0
-    }
-
     var body: some View {
         VStack(spacing: 20) {
             HStack {
@@ -105,78 +97,10 @@ struct CalendarView: View {
             .padding(.horizontal)
             .padding(.top, 4)
 
-            let days = currentMonth.getAllDays()
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: isCompact ? 6 : 10) {
-                ForEach(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], id: \.self) { day in
-                    Text(day).font(.caption2).fontWeight(.bold).foregroundStyle(.secondary)
-                }
-                if let first = days.first {
-                    let firstWeekday = Calendar.current.component(.weekday, from: first)
-                    ForEach(0..<(firstWeekday - 1), id: \.self) { _ in Color.clear }
-                }
-                ForEach(days, id: \.self) { date in
-                    let total = cachedExpenses[Calendar.current.startOfDay(for: date)] ?? 0
-                    let isSelected = selectedDate != nil && Calendar.current.isDate(date, inSameDayAs: selectedDate!)
-                    let isToday = Calendar.current.isDateInToday(date)
-                    let isFuture = Calendar.current.startOfDay(for: date) > Calendar.current.startOfDay(for: Date())
-
-                    Button {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) {
-                            selectedDate = date
-                        }
-                        UISelectionFeedbackGenerator().selectionChanged()
-                    } label: {
-                        VStack(spacing: 2) {
-                            Text("\(Calendar.current.component(.day, from: date))")
-                                .font(.caption2)
-                                .fontWeight(isToday ? .black : .bold)
-                                .foregroundStyle(isSelected ? Color(uiColor: .systemBackground) : (isFuture ? Color.gray.opacity(0.3) : .primary))
-                            if isToday {
-                                Circle()
-                                    .fill(isSelected ? Color(uiColor: .systemBackground) : themeColor)
-                                    .frame(width: 4, height: 4)
-                            } else {
-                                Spacer().frame(height: 4)
-                            }
-                        }
-                        .frame(height: isCompact ? 36 : 40)
-                        .frame(maxWidth: .infinity)
-                        .background {
-                            if isSelected {
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(Color.primary)
-                                    .shadow(radius: 2)
-                            } else if isFuture {
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(Color.gray.opacity(0.05))
-                            } else if total > 0 {
-                                if isBudgetEnabled && budgetAmount > 0 {
-                                    let dailyLimit = budgetAmount / 30.0
-                                    if total > dailyLimit * 1.5 {
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .fill(Color.red.opacity(0.8))
-                                    } else {
-                                        let intensity = min(sqrt(total / colorBenchmark), 1.0)
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .fill(themeColor.opacity(0.15 + intensity * 0.85))
-                                    }
-                                } else {
-                                    let intensity = min(sqrt(total / colorBenchmark), 1.0)
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(themeColor.opacity(0.15 + intensity * 0.85))
-                                }
-                            } else {
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(Color.gray.opacity(0.05))
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isFuture)
-                    .accessibilityLabel(calendarAccessibilityLabel(for: date, total: total, isToday: isToday))
-                    .accessibilityHint(isFuture
-                        ? (L10n.isZh ? "未来日期不可选择。" : "Future dates cannot be selected.")
-                        : (L10n.isZh ? "选择这一天以查看记录。" : "Select to view this day’s expenses."))
+            MonthDays(month: currentMonth, totals: cachedExpenses, selectedDate: selectedDate, themeColor: themeColor,
+                      isBudgetEnabled: isBudgetEnabled, budgetAmount: budgetAmount, isCompact: isCompact) { date in
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) {
+                    selectedDate = date
                 }
             }
             .padding(16)
@@ -219,6 +143,113 @@ struct CalendarView: View {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
+    @MainActor func recalculateExpenses() async {
+        let calendar = Calendar.current
+        let filtered = expenses.filter { calendar.isDate($0.date, equalTo: currentMonth, toGranularity: .month) }
+        var dict: [Date: Double] = [:]
+        for exp in filtered { dict[calendar.startOfDay(for: exp.date), default: 0] += exp.normalizedAmount }
+        self.cachedExpenses = dict
+    }
+}
+
+/// The days of a month, colored by what was spent.
+struct MonthDays: View {
+    let month: Date
+    /// What was spent on each day, by the start of the day.
+    let totals: [Date: Double]
+    let selectedDate: Date?
+    let themeColor: Color
+    /// With a budget, days far above their share of it are red.
+    var isBudgetEnabled = false
+    var budgetAmount = 0.0
+    /// Lower rows where a month of six weeks has to fit on a page.
+    var isCompact = false
+    let onPick: (Date) -> Void
+
+    var colorBenchmark: Double {
+        let dailyTotals = totals.values.filter { $0 > 0 }.sorted()
+        guard !dailyTotals.isEmpty else { return 100.0 }
+        let index = Int(Double(dailyTotals.count) * 0.9)
+        if index < dailyTotals.count { return dailyTotals[index] }
+        return dailyTotals.last ?? 100.0
+    }
+
+    var body: some View {
+        let days = month.getAllDays()
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: isCompact ? 6 : 10) {
+            ForEach(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], id: \.self) { day in
+                Text(day).font(.caption2).fontWeight(.bold).foregroundStyle(.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.5)
+            }
+            if let first = days.first {
+                let firstWeekday = Calendar.current.component(.weekday, from: first)
+                ForEach(0..<(firstWeekday - 1), id: \.self) { _ in Color.clear }
+            }
+            ForEach(days, id: \.self) { date in
+                let total = totals[Calendar.current.startOfDay(for: date)] ?? 0
+                let isSelected = selectedDate != nil && Calendar.current.isDate(date, inSameDayAs: selectedDate!)
+                let isToday = Calendar.current.isDateInToday(date)
+                let isFuture = Calendar.current.startOfDay(for: date) > Calendar.current.startOfDay(for: Date())
+
+                Button {
+                    onPick(date)
+                    UISelectionFeedbackGenerator().selectionChanged()
+                } label: {
+                    VStack(spacing: 2) {
+                        Text("\(Calendar.current.component(.day, from: date))")
+                            .font(.caption2)
+                            .fontWeight(isToday ? .black : .bold)
+                            .foregroundStyle(isSelected ? Color(uiColor: .systemBackground) : (isFuture ? Color.gray.opacity(0.3) : .primary))
+                        if isToday {
+                            Circle()
+                                .fill(isSelected ? Color(uiColor: .systemBackground) : themeColor)
+                                .frame(width: 4, height: 4)
+                        } else {
+                            Spacer().frame(height: 4)
+                        }
+                    }
+                    .frame(height: isCompact ? 36 : 40)
+                    .frame(maxWidth: .infinity)
+                    .background {
+                        if isSelected {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color.primary)
+                                .shadow(radius: 2)
+                        } else if isFuture {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color.gray.opacity(0.05))
+                        } else if total > 0 {
+                            if isBudgetEnabled && budgetAmount > 0 {
+                                let dailyLimit = budgetAmount / 30.0
+                                if total > dailyLimit * 1.5 {
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(Color.red.opacity(0.8))
+                                } else {
+                                    let intensity = min(sqrt(total / colorBenchmark), 1.0)
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(themeColor.opacity(0.15 + intensity * 0.85))
+                                }
+                            } else {
+                                let intensity = min(sqrt(total / colorBenchmark), 1.0)
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(themeColor.opacity(0.15 + intensity * 0.85))
+                            }
+                        } else {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color.gray.opacity(0.05))
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(isFuture)
+                .accessibilityLabel(calendarAccessibilityLabel(for: date, total: total, isToday: isToday))
+                .accessibilityHint(isFuture
+                    ? (L10n.isZh ? "未来日期不可选择。" : "Future dates cannot be selected.")
+                    : (L10n.isZh ? "选择这一天以查看记录。" : "Select to view this day’s expenses."))
+            }
+        }
+    }
+
     private func calendarAccessibilityLabel(for date: Date, total: Double, isToday: Bool) -> String {
         let dateText = date.formatted(.dateTime.month(.wide).day().year())
         let totalText = total > 0
@@ -226,14 +257,6 @@ struct CalendarView: View {
             : (L10n.isZh ? "无支出" : "No expenses")
         let todayText = isToday ? (L10n.isZh ? "，今天" : ", today") : ""
         return "\(dateText)\(todayText)，\(totalText)"
-    }
-
-    @MainActor func recalculateExpenses() async {
-        let calendar = Calendar.current
-        let filtered = expenses.filter { calendar.isDate($0.date, equalTo: currentMonth, toGranularity: .month) }
-        var dict: [Date: Double] = [:]
-        for exp in filtered { dict[calendar.startOfDay(for: exp.date), default: 0] += exp.normalizedAmount }
-        self.cachedExpenses = dict
     }
 }
 

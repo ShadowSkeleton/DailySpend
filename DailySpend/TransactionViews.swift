@@ -14,6 +14,8 @@ struct AddExpenseView: View {
     var prefilledDate: Date?
     /// A receipt already read elsewhere, such as from the Home scan button.
     var prefilledDraft: ReceiptDraft?
+    /// The page beside the form on an open iPhone Duo.
+    var form: ExpenseFormLink? = nil
     
     // ✨ 新增：保存成功后的回调
     var onSave: (() -> Void)? = nil
@@ -133,6 +135,8 @@ struct AddExpenseView: View {
                 }
             }
             .modifier(SettledKeyboardButton(isFocused: isInputActive, isShown: $showsKeyboardButton))
+            .modifier(ExpenseFormFollower(form: form, category: $category, date: $date))
+            .modifier(FixedFormBar())
             .receiptScanning(scanner, themeColor: themeColor)
             .alert(L10n.isZh ? "无法保存支出" : "Couldn’t Save Expense", isPresented: $showSaveError) {
                 Button(L10n.ok, role: .cancel) { }
@@ -402,6 +406,7 @@ struct EditExpenseView: View {
     @Environment(\.dismiss) private var dismiss
     var expense: Expense
     var themeColor: Color
+    var form: ExpenseFormLink?
     
     @State private var amount: Double
     @State private var category: String
@@ -421,9 +426,10 @@ struct EditExpenseView: View {
         ExpenseInputValidator.isValidAmount(amount)
     }
     
-    init(expense: Expense, themeColor: Color) {
+    init(expense: Expense, themeColor: Color, form: ExpenseFormLink? = nil) {
         self.expense = expense
         self.themeColor = themeColor
+        self.form = form
         _amount = State(initialValue: expense.normalizedAmount)
         _category = State(initialValue: expense.category)
         _note = State(initialValue: expense.displayNote)
@@ -473,6 +479,8 @@ struct EditExpenseView: View {
                 }
             }
             .modifier(SettledKeyboardButton(isFocused: isInputActive, isShown: $showsKeyboardButton))
+            .modifier(ExpenseFormFollower(form: form, category: $category, date: $date))
+            .modifier(FixedFormBar())
             .background(Color(.systemGroupedBackground))
             .alert(L10n.deleteExpenseTitle, isPresented: $showDeleteConfirmation) {
                 Button(L10n.cancel, role: .cancel) { }
@@ -579,6 +587,22 @@ struct ExpenseAmountField: View {
     @Binding var amount: Double?
     var isFocused: FocusState<Bool>.Binding
     let themeColor: Color
+    @State private var room: CGFloat?
+
+    /// 64, or as much smaller as a long amount needs to stay on the card.
+    static func size(of digits: String, symbol: String, in room: CGFloat?) -> CGFloat {
+        guard let room else { return 64 }
+        func width(_ text: String, _ size: CGFloat, _ weight: UIFont.Weight) -> CGFloat {
+            let font = UIFont.systemFont(ofSize: size, weight: weight)
+            let rounded = font.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: size) }
+            return (text as NSString).size(withAttributes: [.font: rounded ?? font]).width
+        }
+        let left = room - width(symbol, 36, .bold) - 2
+        let needed = width(digits, 64, .heavy)
+        guard needed > left else { return 64 }
+        // With a little room for the cursor.
+        return max(16, (64 * (left - 4) / needed).rounded(.down))
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 2) {
@@ -587,16 +611,19 @@ struct ExpenseAmountField: View {
                 .foregroundStyle(themeColor)
             // Prefilled and finished amounts always show their cents, like
             // every other amount in the app ("222.20", not "222.2").
-            NumberField("0", value: $amount, minimumFractionDigits: 2)
-                .roundedNumFont(size: 64, weight: .heavy)
-                .keyboardType(.decimalPad)
-                .focused(isFocused)
-                .tint(themeColor)
-                .fixedSize()
-                .accessibilityLabel(L10n.amount)
-                .accessibilityIdentifier("expense-amount")
+            NumberField("0", value: $amount, minimumFractionDigits: 2) { digits in
+                .system(size: Self.size(of: digits, symbol: L10n.currencySymbol, in: room), weight: .heavy, design: .rounded)
+            }
+            .keyboardType(.decimalPad)
+            .focused(isFocused)
+            .tint(themeColor)
+            .fixedSize()
+            .accessibilityLabel(L10n.amount)
+            .accessibilityIdentifier("expense-amount")
         }
-        .frame(maxWidth: .infinity)
+        // No wider than the card, whatever is typed.
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
         .padding(.horizontal, 24)
         .contentShape(Rectangle())
         .onTapGesture { isFocused.wrappedValue = true }
