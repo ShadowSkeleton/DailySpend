@@ -138,7 +138,7 @@ struct SecondPagePresentation: ViewModifier {
 
     /// The second page with the column of buttons beside it, less the space
     /// iOS keeps around a sheet. Both pages are as wide as the fold is far in.
-    static func size(beside fold: DeviceFold) -> CGSize {
+    nonisolated static func size(beside fold: DeviceFold) -> CGSize {
         CGSize(width: fold.middle - 16, height: fold.frame.height - 16)
     }
 
