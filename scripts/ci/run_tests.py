@@ -56,6 +56,20 @@ def simulator_profile(runtimes: list[dict], major: int, name: str | None = None)
     return next((pair for pair in phones if pair[1]["name"] == "iPhone 17e"), phones[0])
 
 
+def left_out(configuration: str, device: str) -> list[str]:
+    """Tests that can't check anything in this configuration or on this device."""
+    tests = []
+    if configuration == "Release":
+        # These tests exclusively exercise #if DEBUG launch arguments: the
+        # demo data and the synthetic receipt used in place of the camera.
+        tests += [f"DailySpendUITests/DailySpendUITests/{test}" for test in DEBUG_ONLY_UI_TESTS]
+    if device != "iPhone Duo":
+        # Each of them starts the app, finds no iPhone Duo, and skips itself.
+        # On a hosted Mac that took minutes of the job's limit.
+        tests.append("DailySpendUITests/DuoUITests")
+    return tests
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--configuration", choices=["Debug", "Release"], required=True)
@@ -103,11 +117,7 @@ def main() -> int:
             "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO", "DEVELOPMENT_TEAM=",
             "ENABLE_TESTABILITY=YES",
         ]
-        if arguments.configuration == "Release":
-            # These tests exclusively exercise #if DEBUG launch arguments: the
-            # demo data and the synthetic receipt used in place of the camera.
-            for test in DEBUG_ONLY_UI_TESTS:
-                command.append(f"-skip-testing:DailySpendUITests/DailySpendUITests/{test}")
+        command += [f"-skip-testing:{test}" for test in left_out(arguments.configuration, device["name"])]
         status = subprocess.run(command, cwd=root).returncode
         if result_bundle.exists():
             summary = json.loads(output("xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(result_bundle)))
@@ -132,6 +142,8 @@ def main() -> int:
                     stream.write(f"Counts: `{json.dumps(safe_summary)}`\n\n")
                     if arguments.configuration == "Release":
                         stream.write("Debug-only demo-data and synthetic-receipt tests excluded; they run in the Debug job.\n\n")
+                    if device["name"] != "iPhone Duo":
+                        stream.write("Tests for an open, closed, or standing iPhone Duo excluded; they need that simulator and run locally.\n\n")
                     stream.write("Synthetic data only. Signed device, historical migration, and release gates remain separate.\n")
         elif status == 0:
             status = 1
