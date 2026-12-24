@@ -262,6 +262,8 @@ struct SplitBillBasketView: View {
 
     private func share() {
         commitPendingItem()
+        // At once: the item just added belongs on the receipt, too.
+        updateReceipt()
         onRequestShare?()
     }
 

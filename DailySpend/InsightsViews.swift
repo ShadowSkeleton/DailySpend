@@ -238,16 +238,17 @@ struct TrendsSection: View {
     }
 
     var body: some View {
+        let shown = filteredExpenses
         VStack(spacing: 20) {
             PeriodPicker(choice: $choice, themeColor: themeColor)
 
             // MARK: 3. 内容展示 (引用 Charts 和 Analysis 文件中的组件)
-            if filteredExpenses.isEmpty {
+            if shown.isEmpty {
                 ContentUnavailableView(L10n.noDataFor + timeRange.displayName, systemImage: "chart.xyaxis.line")
                     .padding(.top, 40)
             } else {
                 SpendingTrendChart(
-                    expenses: filteredExpenses,
+                    expenses: shown,
                     timeRange: timeRange,
                     summary: PeriodRecap.make(records: expenses.map(\.spendingRecord), period: timeRange.summaryPeriod(), budget: nil),
                     cardBackground: cardBackground,
@@ -255,7 +256,7 @@ struct TrendsSection: View {
                 )
 
                 InteractivePieChart(
-                    expenses: filteredExpenses,
+                    expenses: shown,
                     categoryBudgets: categoryBudgets,
                     isBudgetEnabled: isBudgetEnabled,
                     selectedRange: timeRange,
@@ -265,7 +266,7 @@ struct TrendsSection: View {
                 )
 
                 RankingList(
-                    expenses: filteredExpenses,
+                    expenses: shown,
                     categoryBudgets: categoryBudgets,
                     isBudgetEnabled: isBudgetEnabled,
                     selectedRange: timeRange,

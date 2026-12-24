@@ -1,5 +1,50 @@
 # DailySpend — TestFlight notes
 
+## Version 2.1 (20)
+
+Contains 2.0.1 (18) and 2.0.2 (19), which were never uploaded. Paste as "What to
+Test" for build 20 and confirm the uploaded build number in App Store Connect.
+
+> DailySpend 2.1 is made for iPhone Duo, and pays closer attention on every iPhone.
+>
+> First make a backup (Settings → Data Management → Create Encrypted Backup). Then install over your current version; don't delete the app.
+>
+> On every iPhone:
+> 1. The number of expenses, this month's total, and your limits are the same as before.
+> 2. Scan a restaurant receipt and one paid in cash. Check the amounts. Add-ons should be part of their dish, and two of a dish should be two.
+> 3. Close the app completely, open it, and tap + at once. Do it five times. The keyboard should come up every time.
+> 4. Change the date of an expense that repeats. Earlier entries stay as they are, and none appears twice.
+> 5. In Split Bill, By Item, type an item and share the receipt without tapping +. The item should be on it.
+>
+> On iPhone Duo:
+> 6. Open the phone on Home, tap a category, and look at the other page. Tap +, type half an amount, and close the phone. What you typed should still be there.
+> 7. Stand it half open on a table and split a bill.
+> 8. Open Photos beside DailySpend and drag a receipt in.
+>
+> Good to know: with two devices, a repeating expense can appear twice if you open the app on both before they have synced. Delete one of the two.
+>
+> If something is wrong, tell us what you did, and hide private details in screenshots.
+
+> DailySpend 2.1 专为 iPhone Duo 打造，每台 iPhone 也都更细心。
+>
+> 请先备份（“设置”→“数据管理”→“创建加密备份”），再直接覆盖安装，不要删除 App。
+>
+> 每台 iPhone 都请看：
+> 1. 支出笔数、本月总额、分类预算，和更新前一样。
+> 2. 扫一张餐厅小票，再扫一张现金付款的小票，核对金额。加料应该跟着菜走，点两份就是两份。
+> 3. 完全关闭 App，重新打开后马上点 +，连试五次。键盘每次都该出现。
+> 4. 改一笔定期支出的日期。以前的记录不变，也不会多出一笔。
+> 5. 在“按项分账”里输入一项，不点 +，直接导出收据。这一项也该在上面。
+>
+> 有 iPhone Duo 的话：
+> 6. 在首页展开手机，点一个分类，看另一页。点 +，金额输到一半时合上，内容应该还在。
+> 7. 半开立在桌上，分一次账。
+> 8. 旁边打开“照片”，把一张小票拖进来。
+>
+> 先说明一点：用两台设备时，如果还没同步就都打开了 App，定期支出可能会出现两笔，删掉一笔即可。
+>
+> 发现问题，请告诉我们操作步骤，截图时请遮住个人信息。
+
 ## Version 2.0.2 (19)
 
 Paste as "What to Test" for build 19 and confirm the uploaded build number in App Store Connect.

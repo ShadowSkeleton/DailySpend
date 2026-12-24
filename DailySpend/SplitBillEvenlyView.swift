@@ -503,9 +503,9 @@ struct SplitBillEvenlyView: View {
             return
         }
         withAnimation {
-            // Format with the person's own decimal separator so the parser
-            // reads the cents back exactly.
-            totalAmountText = bill.amount.formatted(.number.precision(.fractionLength(2)).grouping(.never))
+            // Format with the person's own decimal separator, also one chosen in
+            // Settings, so the parser reads the cents back exactly.
+            totalAmountText = NumberField.text(for: bill.amount, minimumFractionDigits: 2, isGrouped: false)
             if let tip = draft.tip, tip > .zero {
                 tipSelection = TipPreset.fixedAmount
                 customFixedTip = tip.amount

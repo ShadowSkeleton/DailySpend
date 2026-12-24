@@ -96,6 +96,17 @@ final class Expense {
         self.isRecurringChild = isRecurringChild
     }
     
+    /// Gives the expense another day or rhythm. The entries it has made stay as
+    /// they are, and none of them is made again.
+    func reschedule(to newDate: Date, frequency newFrequency: RecurrenceFrequency, now: Date = Date()) {
+        let isNewFrequency = safeFrequency != newFrequency
+        if isNewFrequency || !Calendar.current.isDate(date, inSameDayAs: newDate) {
+            lastProcessedDate = RecurrenceEngine.lastProcessed(lastProcessedDate, movedTo: newDate, frequency: newFrequency, isNewFrequency: isNewFrequency, now: now)
+        }
+        date = newDate
+        frequency = newFrequency
+    }
+
     var safeFrequency: RecurrenceFrequency {
         return frequency ?? .none
     }

@@ -111,9 +111,8 @@ import UserNotifications
 
 // MARK: - ✨ Recurrence Engine
 struct RecurrenceEngine {
-    static func nextDueDate(initialDate: Date, lastProcessed: Date?, frequency: RecurrenceFrequency) -> Date? {
+    static func nextDueDate(initialDate: Date, lastProcessed: Date?, frequency: RecurrenceFrequency, now: Date = Date()) -> Date? {
         let calendar = Calendar.current
-        let now = Date()
         let baseDate = lastProcessed ?? initialDate
         var nextDate: Date?
         
@@ -126,6 +125,11 @@ struct RecurrenceEngine {
                 let components = calendar.dateComponents([.month], from: initialDate, to: last)
                 let nextMonthOffset = (components.month ?? 0) + 1
                 nextDate = calendar.date(byAdding: .month, value: nextMonthOffset, to: initialDate)
+                // In another time zone the last one can seem an hour short of a
+                // whole month. What comes next is then the same month again.
+                if let again = nextDate, again.timeIntervalSince(last) < 15 * 86_400 {
+                    nextDate = calendar.date(byAdding: .month, value: nextMonthOffset + 1, to: initialDate)
+                }
             } else {
                 nextDate = calendar.date(byAdding: .month, value: 1, to: initialDate)
             }
@@ -136,6 +140,33 @@ struct RecurrenceEngine {
             return target
         }
         return nil
+    }
+
+    /// What counts as made after an expense that repeats was edited. An edit
+    /// changes what comes next and never adds anything to the past: with another
+    /// day, the last entry stands for the closest new one, and by the month for
+    /// that month. With another rhythm, it goes on from now.
+    static func lastProcessed(_ last: Date?, movedTo date: Date, frequency: RecurrenceFrequency, isNewFrequency: Bool, now: Date = Date()) -> Date? {
+        // Turned off, it is kept for the day it is turned on again.
+        guard let last, frequency != .none else { return last }
+        if isNewFrequency { return mostRecentScheduledDate(initialDate: date, frequency: frequency, noLaterThan: max(now, last)) }
+        // From a later day on, it begins anew.
+        guard date <= last else { return nil }
+
+        let calendar = Calendar.current
+        let component: Calendar.Component
+        switch frequency {
+        case .none: return last
+        case .daily: component = .day
+        case .weekly: component = .weekOfYear
+        case .monthly:
+            let months = calendar.dateComponents([.month], from: calendar.startOfMonth(for: date), to: calendar.startOfMonth(for: last)).month ?? 0
+            return calendar.date(byAdding: .month, value: months, to: date)
+        case .yearly: component = .year
+        }
+        let whole = calendar.dateComponents([component], from: date, to: last).value(for: component) ?? 0
+        return [whole, whole + 1].compactMap { calendar.date(byAdding: component, value: $0, to: date) }
+            .min { abs($0.timeIntervalSince(last)) < abs($1.timeIntervalSince(last)) }
     }
 
     /// Finds the latest scheduled occurrence without generating any historic
