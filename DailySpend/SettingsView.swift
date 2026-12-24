@@ -938,10 +938,14 @@ struct InAppPrivacyPolicyView: View {
         URL(string: "mailto:jacksonfeng0130@yahoo.com?subject=DailySpend%20Privacy")
     }
 
+    private var fullPolicyURL: URL? {
+        URL(string: "https://jingruifeng.dev/DailySpend/privacy/")
+    }
+
     var body: some View {
         List {
             Section {
-                Text(L10n.isZh ? "2026 年 9 月 4 日起生效" : "Effective September 4, 2026")
+                Text(L10n.isZh ? "2026 年 12 月 24 日起生效" : "Effective December 24, 2026")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text(L10n.isZh
@@ -951,11 +955,11 @@ struct InAppPrivacyPolicyView: View {
 
             Section(L10n.isZh ? "您的数据" : "Your Data") {
                 Text(L10n.isZh
-                     ? "DailySpend 会存储您输入的支出记录、预算、备注和重复记账设置。分账计算留在设备上；只有当您选择“记录”时，相应份额才会成为支出记录。"
-                     : "DailySpend stores the expenses, budgets, notes, and recurring-entry settings you enter. Split calculations stay on your device; only a share you choose to record becomes an expense.")
+                     ? "DailySpend 会存储您输入的支出记录、预算、备注和重复记账设置。分账计算留在设备上；只有当您选择“记录”时，相应份额才会成为支出记录。数据会一直保留到您删除为止。"
+                     : "DailySpend stores the expenses, budgets, notes, and recurring-entry settings you enter. Split calculations stay on your device; only a share you choose to record becomes an expense. DailySpend keeps them until you delete them.")
                 Text(L10n.isZh
-                     ? "数据保存在受保护的应用存储中，并在可用时通过您的私有 iCloud 数据库同步。开发者无法访问您的私人支出记录。"
-                     : "Your data stays in protected app storage and, when available, your private iCloud database. The developer can’t access your private expense history.")
+                     ? "数据保存在受保护的应用存储中，并在可用时通过您的私有 iCloud 数据库同步。如需停止同步，请在设备的 iCloud 设置中关闭 DailySpend。开发者无法访问您的私人支出记录。"
+                     : "Your data stays in protected app storage and, when available, your private iCloud database. To stop syncing, turn off DailySpend in your device’s iCloud settings. The developer can’t access your private expense history.")
                 Text(L10n.isZh
                      ? "您可开启 App Lock，在重新打开 DailySpend 时要求设备认证。应用切换器中也会隐藏财务记录。"
                      : "You can enable App Lock to require device authentication when DailySpend reopens. Financial records are also hidden in the app switcher.")
@@ -963,11 +967,11 @@ struct InAppPrivacyPolicyView: View {
 
             Section(L10n.isZh ? "收据扫描与备份" : "Receipt Scanning & Backups") {
                 Text(L10n.isZh
-                     ? "收据扫描使用相机或您选择的照片，在设备上识别文字。支持 Apple 智能的设备会用设备端模型整理商家、项目、税费和总额，供您保存前核对。DailySpend 不保留收据图像，也不会将图像或文字发送到任何服务器。"
-                     : "Receipt scanning reads text from the camera or a photo you choose, on your device. On devices with Apple Intelligence, Apple’s on-device model organizes the store, items, tax, and total for you to review before saving. DailySpend doesn’t keep receipt images and never sends images or receipt text to any server.")
+                     ? "收据扫描使用相机、您选择的照片，或在 iPhone Duo 上拖入的图片或 PDF，在设备上识别文字。支持 Apple 智能的设备会用设备端模型整理商家、项目、税费和总额，供您保存前核对。DailySpend 不保存收据图像，也不会将图像或文字发送到任何服务器。在展开的 iPhone Duo 上，核对时图像会留在表单旁边，保存或取消后即消失。"
+                     : "Receipt scanning reads text on your device, from the camera, a photo you choose, or, on iPhone Duo, a picture or PDF you drop in. On devices with Apple Intelligence, Apple’s on-device model organizes the store, items, tax, and total for you to review before saving. DailySpend never saves receipt images and never sends images or receipt text to any server. On an open iPhone Duo, the picture stays beside the form while you check it, and is gone when you save or cancel.")
                 Text(L10n.isZh
-                     ? "当前备份使用您选择的密码加密。DailySpend 不保存该密码，也无法恢复密码。"
-                     : "Current backup exports are encrypted with a passphrase you choose. DailySpend doesn’t store that passphrase and can’t recover it.")
+                     ? "当前备份使用您选择的密码加密。DailySpend 不保存该密码，也无法恢复密码。CSV 文件没有加密。"
+                     : "Current backup exports are encrypted with a passphrase you choose. DailySpend doesn’t store that passphrase and can’t recover it. CSV files are not encrypted.")
             }
 
             Section(L10n.isZh ? "小组件与通知" : "Widgets & Notifications") {
@@ -978,16 +982,25 @@ struct InAppPrivacyPolicyView: View {
 
             Section(L10n.isZh ? "您的选择" : "Your Choices") {
                 Text(L10n.isZh
-                     ? "您可随时删除支出和分类预算。如果使用 iCloud，删除操作会在 iCloud 可用时同步。删除 DailySpend 会移除该设备上的本地数据。"
-                     : "You can delete expenses and category budgets at any time. If you use iCloud, deletions sync when iCloud is available. Deleting DailySpend removes its local data from that device.")
+                     ? "您可随时删除支出和分类预算。如果使用 iCloud，删除操作会在 iCloud 可用时同步。删除 DailySpend 会移除该设备上的本地数据，但不会删除您 iCloud 中的数据；如需一并删除，请前往“设置”，轻点您的姓名，再依次轻点“iCloud”和“储存空间”，选择 DailySpend 并删除其数据。"
+                     : "You can delete expenses and category budgets at any time. If you use iCloud, deletions sync when iCloud is available. Deleting DailySpend removes its local data from that device, but not what is in your iCloud. To delete that as well, open Settings, tap your name, then iCloud, then Storage, choose DailySpend, and delete its data.")
                 Text(L10n.isZh
                      ? "相机和通知权限均为可选，可在 iOS “设置”中更改。DailySpend 不提供用户账户，也不会在开发者服务器上保存您的支出历史。"
                      : "Camera and notification access are optional and can be changed in iOS Settings. DailySpend doesn’t operate user accounts or keep a developer-hosted copy of your expense history.")
             }
 
             if let privacyContactURL {
-                Section(L10n.isZh ? "联系方式" : "Contact") {
+                Section {
                     Link("jacksonfeng0130@yahoo.com", destination: privacyContactURL)
+                    if let fullPolicyURL {
+                        Link(L10n.isZh ? "网页上的完整隐私政策" : "Full Privacy Policy on the Web", destination: fullPolicyURL)
+                    }
+                } header: {
+                    Text(L10n.isZh ? "联系方式" : "Contact")
+                } footer: {
+                    Text(L10n.isZh
+                         ? "如果您发来邮件，开发者会收到您的邮箱地址和邮件内容，仅用于回复您和解决问题，并会应您的要求删除。"
+                         : "If you write an email, the developer receives your address and what you write, uses them only to answer you and fix the problem, and deletes them if you ask.")
                 }
             }
         }

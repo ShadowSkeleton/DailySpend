@@ -42,6 +42,13 @@ for anyone coming from 2.0: neither was released on its own.
 - Insights in Chinese no longer ends with an English sentence, and counts one
   transaction as one.
 
+### Privacy Policy
+
+What DailySpend does with your data is the same as before. The policy, in the app
+and on the website, now also says how to delete your data from iCloud, what the
+developer receives when you write an email, and how a receipt is shown on iPhone
+Duo. The website has it in Chinese, too.
+
 Nothing about how expenses and budgets are stored has changed, and backups keep
 their format.
 
