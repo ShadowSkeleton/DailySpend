@@ -179,7 +179,7 @@ final class ReceiptDropTests: XCTestCase {
         let read: @Sendable ([ReceiptPage]) -> Void
         func read(_ pages: [ReceiptPage]) async throws -> ReceiptDraft {
             read(pages)
-            return ReceiptDraft.uiTestSample
+            return ReceiptDraft(source: .textRecognition)
         }
     }
 
