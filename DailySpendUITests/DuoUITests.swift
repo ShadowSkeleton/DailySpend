@@ -1287,7 +1287,8 @@ final class DuoUITests: XCTestCase {
         app.buttons["whats-new-not-now"].tap()
         XCTAssertTrue(app.staticTexts["Scan a receipt"].waitForExistence(timeout: patience))
         XCTAssertTrue(next.isHittable)
-        Thread.sleep(forTimeInterval: 3)
+        // Until its last card is in place, it waits lower, where nobody sees it.
+        Thread.sleep(forTimeInterval: 6)
         assertNothingOnTheHinge("A feature")
         picture("122 Table, a feature")
     }

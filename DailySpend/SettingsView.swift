@@ -958,8 +958,8 @@ struct InAppPrivacyPolicyView: View {
                      ? "DailySpend 会存储您输入的支出记录、预算、备注和重复记账设置。分账计算留在设备上；只有当您选择“记录”时，相应份额才会成为支出记录。数据会一直保留到您删除为止。"
                      : "DailySpend stores the expenses, budgets, notes, and recurring-entry settings you enter. Split calculations stay on your device; only a share you choose to record becomes an expense. DailySpend keeps them until you delete them.")
                 Text(L10n.isZh
-                     ? "数据保存在受保护的应用存储中，并在可用时通过您的私有 iCloud 数据库同步。如需停止同步，请在设备的 iCloud 设置中关闭 DailySpend。开发者无法访问您的私人支出记录。"
-                     : "Your data stays in protected app storage and, when available, your private iCloud database. To stop syncing, turn off DailySpend in your device’s iCloud settings. The developer can’t access your private expense history.")
+                     ? "数据保存在受保护的应用存储中，并在可用时通过您的私有 iCloud 数据库同步。如果在设备的 iCloud 设置中关闭 DailySpend，iOS 可能会移除本机上的支出记录；记录仍在您的 iCloud 中，重新开启后会恢复。关闭前请先创建备份。开发者无法访问您的私人支出记录。"
+                     : "Your data stays in protected app storage and, when available, your private iCloud database. If you turn off DailySpend in your device’s iCloud settings, iOS may remove your expenses from this device. They stay in your iCloud and come back when you turn it on again; create a backup first. The developer can’t access your private expense history.")
                 Text(L10n.isZh
                      ? "您可开启 App Lock，在重新打开 DailySpend 时要求设备认证。应用切换器中也会隐藏财务记录。"
                      : "You can enable App Lock to require device authentication when DailySpend reopens. Financial records are also hidden in the app switcher.")
@@ -967,8 +967,8 @@ struct InAppPrivacyPolicyView: View {
 
             Section(L10n.isZh ? "收据扫描与备份" : "Receipt Scanning & Backups") {
                 Text(L10n.isZh
-                     ? "收据扫描使用相机、您选择的照片，或在 iPhone Duo 上拖入的图片或 PDF，在设备上识别文字。支持 Apple 智能的设备会用设备端模型整理商家、项目、税费和总额，供您保存前核对。DailySpend 不保存收据图像，也不会将图像或文字发送到任何服务器。在展开的 iPhone Duo 上，核对时图像会留在表单旁边，保存或取消后即消失。"
-                     : "Receipt scanning reads text on your device, from the camera, a photo you choose, or, on iPhone Duo, a picture or PDF you drop in. On devices with Apple Intelligence, Apple’s on-device model organizes the store, items, tax, and total for you to review before saving. DailySpend never saves receipt images and never sends images or receipt text to any server. On an open iPhone Duo, the picture stays beside the form while you check it, and is gone when you save or cancel.")
+                     ? "收据扫描使用相机、您选择的照片，或在 iPhone Duo 上拖入的图片或 PDF，在设备上识别文字。支持 Apple 智能的设备会用设备端模型整理商家、项目、税费和总额，供您保存前核对。DailySpend 不保存收据图像，也不会将图像发送到任何服务器。您从收据中保存的内容，例如备注里的商家和项目，会与该笔支出一起保存和同步。在展开的 iPhone Duo 上，核对时图像会留在表单旁边，保存或取消后即消失。"
+                     : "Receipt scanning reads text on your device, from the camera, a photo you choose, or, on iPhone Duo, a picture or PDF you drop in. On devices with Apple Intelligence, Apple’s on-device model organizes the store, items, tax, and total for you to review before saving. DailySpend never saves receipt images and never sends them to any server. What you save from a receipt, such as the store and items in a note, is stored and synced like the rest of that expense. On an open iPhone Duo, the picture stays beside the form while you check it, and is gone when you save or cancel.")
                 Text(L10n.isZh
                      ? "当前备份使用您选择的密码加密。DailySpend 不保存该密码，也无法恢复密码。CSV 文件没有加密。"
                      : "Current backup exports are encrypted with a passphrase you choose. DailySpend doesn’t store that passphrase and can’t recover it. CSV files are not encrypted.")
@@ -982,11 +982,11 @@ struct InAppPrivacyPolicyView: View {
 
             Section(L10n.isZh ? "您的选择" : "Your Choices") {
                 Text(L10n.isZh
-                     ? "您可随时删除支出和分类预算。如果使用 iCloud，删除操作会在 iCloud 可用时同步。删除 DailySpend 会移除该设备上的本地数据，但不会删除您 iCloud 中的数据；如需一并删除，请前往“设置”，轻点您的姓名，再依次轻点“iCloud”和“储存空间”，选择 DailySpend 并删除其数据。"
-                     : "You can delete expenses and category budgets at any time. If you use iCloud, deletions sync when iCloud is available. Deleting DailySpend removes its local data from that device, but not what is in your iCloud. To delete that as well, open Settings, tap your name, then iCloud, then Storage, choose DailySpend, and delete its data.")
+                     ? "您可随时删除支出和分类预算。如果使用 iCloud，删除操作会在 iCloud 可用时同步。删除 DailySpend 会移除该设备上的本地数据，但不会删除您 iCloud 中的数据；如需一并删除，请前往“设置”，轻点您的姓名，再依次轻点“iCloud”和“储存空间”，选择 DailySpend 并删除其数据，您其他设备上的数据也可能随之移除。"
+                     : "You can delete expenses and category budgets at any time. If you use iCloud, deletions sync when iCloud is available. Deleting DailySpend removes its local data from that device, but not what is in your iCloud. To delete that as well, open Settings, tap your name, then iCloud, then Storage, choose DailySpend, and delete its data. This can also remove it from your other devices.")
                 Text(L10n.isZh
-                     ? "相机和通知权限均为可选，可在 iOS “设置”中更改。DailySpend 不提供用户账户，也不会在开发者服务器上保存您的支出历史。"
-                     : "Camera and notification access are optional and can be changed in iOS Settings. DailySpend doesn’t operate user accounts or keep a developer-hosted copy of your expense history.")
+                     ? "相机和通知权限均为可选，可在 iOS “设置”中更改。DailySpend 不提供用户账户，也不会在开发者服务器上保存您的支出历史。如果使用 Siri 或快捷指令，请求由 Apple 按照其隐私政策处理。"
+                     : "Camera and notification access are optional and can be changed in iOS Settings. DailySpend doesn’t operate user accounts or keep a developer-hosted copy of your expense history. If you use Siri or Shortcuts, Apple handles the request under its own privacy policy.")
             }
 
             if let privacyContactURL {

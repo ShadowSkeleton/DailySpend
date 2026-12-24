@@ -206,7 +206,11 @@ struct HomeView: View {
     /// covers while a receipt is read. They must not change when a form opens:
     /// their glass would move while iOS sets up the keyboard, and in iOS 27 that
     /// can stop the app.
-    private var isReadingBesideButtons: Bool { isDuo && scanner.isReading }
+    private var isReadingBesideButtons: Bool {
+        // What was read opens its form in the same moment the reading ends.
+        if case .review = expenseSheet { return isDuo }
+        return isDuo && scanner.isReading
+    }
 
     /// On two pages, Home stays in reach beside an open form. Another form must
     /// never take the place of one someone is typing in.
