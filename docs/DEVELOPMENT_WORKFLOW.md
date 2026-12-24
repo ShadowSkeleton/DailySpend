@@ -11,7 +11,7 @@ This setup uses GitHub's standard hosted runners for a public repository, GitHub
 | 3. Implement | Make focused changes and add meaningful relevant tests. | Verify behavior and prevent repeated bugs. |
 | 4. Check | Run the safety check and simulator tests locally. | Catch problems before sharing code. |
 | 5. Review | Open a PR; fill in tests, screenshots, and upgrade/privacy impact. | Make the change understandable and inspectable. |
-| 6. CI | GitHub runs Debug and Release checks for the proposed merge. | Verify the change automatically on a clean machine. |
+| 6. CI | GitHub runs Debug and Release checks for the proposed merge, or only the repository checks when no app file changed. | Verify the change automatically on a clean machine. |
 | 7. Merge | Review the final diff and satisfy the definition of done and required checks. | Keep `main` usable. |
 | 8. Release | Run separate quality and data-safety reviews on the actual release candidate. | Protect existing users and verify the signed build. |
 
@@ -20,6 +20,8 @@ See [Definition of Done](DEFINITION_OF_DONE.md), [pre-upload test plan](PRE_UPLO
 ## CI behavior and cost boundary
 
 `.github/workflows/ci.yml` runs on PRs targeting `main`, pushes to `main`, and manual dispatch. There are no path filters that could leave a required PR check pending. New runs cancel older runs for the same PR/ref. Each Debug/Release job has a 40-minute limit.
+
+GitHub's hosted Macs are scarce, and a job that finds none within 15 minutes is cancelled. A change to text or website files only can't alter the app, so it doesn't use one: the first job, "What changed", runs `scripts/ci/change_scope.py`, and both required checks then run on Linux with the repository checks alone and say that the app was not tested. The script names the few places that count as text (`docs/` without `docs/test-receipts/`, `README.md`, `CHANGELOG.md`, the agent instructions, and the issue and pull request templates). Any other file, and any doubt, runs the full tests on a Mac. A manual run always does. Such a green check is no evidence about the app.
 
 The baseline is the standard `macos-26` runner with Xcode 26.6 and the newest installed available iOS 26 simulator runtime. The script rejects unexpected Xcode versions and records exact Xcode/build/runtime versions. Hosted images can change; this is an explicit Xcode selection, not a frozen image. Future toolchain changes require a reviewed workflow change.
 

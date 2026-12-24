@@ -21,7 +21,7 @@ For step-by-step scenarios, edge cases, exact expected results, and separate pre
 
 ## Final owner acceptance checklist — updated September 10, 2026
 
-Check these on the exact signed TestFlight build, not only in Xcode. Current source version: 1.0 (14). If build 14 was already uploaded, use an unused higher build number before archiving.
+Check these on the exact signed TestFlight build, not only in Xcode. Check the version and build shown in Xcode. If that build was already uploaded, use an unused higher number before archiving.
 
 - [ ] Back up before upgrading; do not uninstall. Compare expense count, exact totals, category budgets, and recurring entries before/after the update.
 - [ ] Confirm the app, About page, widget gallery, Home Screen, and tester message all say **DailySpend**. About should show Jackson Feng, the support email, and the installed version/build.

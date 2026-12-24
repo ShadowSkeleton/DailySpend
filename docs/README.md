@@ -1,9 +1,11 @@
 # DailySpend legal and support site
 
 These static pages are designed for GitHub Pages' free `/docs` publishing source.
-They contain no scripts, forms, analytics, or personal data.
+They contain no forms, analytics, cookies, or personal data. They are live at
+<https://jingruifeng.dev/DailySpend/>; merging a change into `main` publishes it
+within a few minutes.
 
-To publish after choosing the GitHub account that will own the public URL:
+To publish them from another account:
 
 1. Push this repository to that account.
 2. In GitHub repository settings, enable Pages from the default branch and `/docs` folder.

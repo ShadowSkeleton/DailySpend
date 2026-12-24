@@ -12,7 +12,7 @@ body:
     id: environment
     attributes:
       label: Version/build and device/OS
-      placeholder: "DailySpend 1.0 (14), iPhone, iOS 26.5"
+      placeholder: "DailySpend 2.1 (20), iPhone 17, iOS 27.3"
     validations:
       required: true
   - type: textarea
