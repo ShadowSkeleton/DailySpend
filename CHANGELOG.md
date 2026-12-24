@@ -3,6 +3,43 @@
 Versions as submitted to the App Store. Build numbers are the ones uploaded to
 App Store Connect; check there for what is actually live.
 
+## 2.1 (20)
+
+**Made for iPhone Duo.** Everything from 2.0.1 and 2.0.2 below is new here too
+for anyone coming from 2.0: neither was released on its own.
+
+### New, on iPhone Duo
+
+- **Open, there are two pages.** Home shows the month and its expenses, Insights
+  the trend and the breakdown, Split Bill the bill and the people, Settings both
+  of its groups. What you pick on one page changes the other.
+- **New Expense opens beside the month.** After a scan, the receipt is there
+  too, with its total outlined, until the expense is saved.
+- **Standing on a table,** Split Bill shows what each person pays on the half
+  that faces everyone.
+- **Closed,** New Expense uses the whole outer screen, and the amount stays in
+  sight.
+- **Opening it** slides your expenses out of the fold. With Reduce Motion they
+  fade in.
+- **Beside another app,** drop a receipt photo or PDF into DailySpend, or drag a
+  person's share out. Nothing is saved until you have checked it.
+- What you are typing stays when the phone opens, closes, or turns.
+
+### Fixed, on every iPhone
+
+- Saving a backup could hang when Files was closed and opened again within the
+  same minute. Every backup now has a name of its own.
+- An amount of six digits or more pushed New Expense off the screen.
+- After iOS's passcode sheet is closed, App Lock waits for a tap on Unlock
+  instead of asking again at once.
+- The whole Category Limits row in Settings can be tapped.
+- A scan started right after cancelling another shows its progress.
+- After turning the phone, Start Over in Split Bill stays what it is.
+- Insights in Chinese no longer ends with an English sentence, and counts one
+  transaction as one.
+
+Nothing about how expenses, budgets, or backups are stored has changed.
+
 ## 2.0.2 (19)
 
 Scanning reads dishes better. Needs Apple Intelligence, except where noted.
