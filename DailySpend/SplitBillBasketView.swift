@@ -520,6 +520,9 @@ struct SplitPeopleTotals: View {
                 },
                 onRecord: { onRecord(person) }
             )
+            .draggableReceipt(cornerRadius: 16, themeColor: themeColor) {
+                session.isReadyToSettle ? session.makeReceiptData(for: person) : nil
+            }
         }
     }
 }

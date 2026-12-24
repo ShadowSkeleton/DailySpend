@@ -176,6 +176,37 @@ final class MoneyAndSplitTests: XCTestCase {
         add(attachment)
     }
 
+    /// A dragged card says what the whole receipt says about that person.
+    func testOnePersonsReceiptIsTheirPartOfTheWhole() throws {
+        let session = SplitSession()
+        session.people[0].name = "Alex"
+        session.addPerson(name: " Jamie ")
+        session.addPerson(name: "  ")
+        session.merchant = "Harbor Noodle House"
+        session.tipSelection = 15
+        session.taxAmount = 2.77
+        session.addSharedItem(name: "Dumplings", price: 10)
+        session.addPersonalItem(to: session.people[0].id, name: "Noodles", price: 16.5)
+        session.addPersonalItem(to: session.people[1].id, name: "Tea", price: 4.55)
+        XCTAssertTrue(session.isReadyToSettle)
+
+        let whole = session.makeReceiptData(), each = session.people.map(session.makeReceiptData(for:))
+        XCTAssertEqual(each.flatMap(\.items), whole.items)
+        XCTAssertEqual(each.reduce(Money.zero) { $0 + Money($1.total) }, Money(whole.total), "To the cent")
+        for (person, receipt) in zip(session.people, each) {
+            XCTAssertEqual(receipt.total, session.finalTotal(for: person))
+            XCTAssertEqual(receipt.highlight?.amount, receipt.total)
+            XCTAssertEqual(receipt.title, whole.title)
+            // They are in the rows already.
+            XCTAssertNil(receipt.subtotal)
+            XCTAssertNil(receipt.tax)
+            XCTAssertEqual(receipt.tip, 0)
+            let png = try DraggedReceipt(data: receipt, themeColor: .teal, scale: 2).png()
+            XCTAssertEqual(try XCTUnwrap(UIImage(data: png)).size.width, 750)
+        }
+        XCTAssertEqual(each.map(\.items.first?.label), ["Alex", "Jamie", L10n.isZh ? "未命名" : "Guest"])
+    }
+
     func testSharedReceiptNamesFollowAssignmentsAndRenamesWithoutChangingShares() throws {
         let session = SplitSession()
         session.people[0].name = "Alex"

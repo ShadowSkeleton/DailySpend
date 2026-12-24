@@ -130,9 +130,11 @@ private struct ReceiptDropTarget: ViewModifier {
         if #available(iOS 27.0, *) {
             content
                 .dropDestination(for: DroppedReceipt.self, isEnabled: takesDrops && !isList) { dropped, _ in take(dropped) }
+                // Not a receipt DailySpend made itself.
+                .dropConfiguration { DropConfiguration(operation: $0.localSession == nil ? .copy : .cancel) }
                 .onDropSessionUpdated { session in
                     switch session.phase {
-                    case .entering, .active: isOver = takesDrops
+                    case .entering, .active: isOver = takesDrops && session.localSession == nil
                     default: isOver = false
                     }
                 }
@@ -201,7 +203,7 @@ final class ReceiptDropView: UIView, UIDropInteractionDelegate {
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, canHandle session: any UIDropSession) -> Bool {
-        isEnabled && session.hasItemsConforming(toTypeIdentifiers: [UTType.image.identifier, UTType.pdf.identifier])
+        isEnabled && session.localDragSession == nil && session.hasItemsConforming(toTypeIdentifiers: [UTType.image.identifier, UTType.pdf.identifier])
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, sessionDidEnter session: any UIDropSession) { onOver?(true) }
