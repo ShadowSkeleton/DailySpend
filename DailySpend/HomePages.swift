@@ -134,6 +134,7 @@ struct SecondPagePresentation: ViewModifier {
     /// iOS doesn't move an open form while the phone turns, so it is asked again
     /// once the turn is over.
     @State private var turns = 0
+    @Environment(\.isDuo) private var isDuo
 
     /// The second page with the column of buttons beside it, less the space
     /// iOS keeps around a sheet. Both pages are as wide as the fold is far in.
@@ -143,6 +144,8 @@ struct SecondPagePresentation: ViewModifier {
 
     func body(content: Content) -> some View {
         #if compiler(>=6.4)
+        // Only values depend on the phone. A branch that changed while a form
+        // is open would make the form again, without what was typed in it.
         if DuoFeatures.twoPages, #available(iOS 27.1, *) {
             let isPage = posture == .openFlat
             content
@@ -151,8 +154,9 @@ struct SecondPagePresentation: ViewModifier {
                 .presentationPlacement(isPage ? .trailing : .automatic)
                 .presentationDetents([.large])
                 .presentationCompactAdaptation(isForm && (outerScreen != nil || fold != nil) ? .fullScreenCover : .automatic)
-                .presentationBackgroundInteraction(isPage && leavesFirstPageUsable ? .enabled(upThrough: .large) : .disabled)
+                .presentationBackgroundInteraction(isPage && leavesFirstPageUsable ? .enabled(upThrough: .large) : isDuo ? .disabled : .automatic)
                 .task(id: posture) {
+                    guard fold != nil || outerScreen != nil else { return }
                     // The sooner it listens, the less anyone sees: the large
                     // screen is still dark at first.
                     for wait in [50, 50, 60, 80, 100, 160, 200] {
@@ -199,10 +203,12 @@ private struct SecondPageSizing: PresentationSizing {
 /// closed. Beside the column of buttons, iOS slides the bar away as soon as a
 /// form scrolls, and this one scrolls by itself when the amount is typed.
 struct FixedFormBar: ViewModifier {
+    @Environment(\.isDuo) private var isDuo
+
     func body(content: Content) -> some View {
         #if compiler(>=6.4)
         if DuoFeatures.twoPages, #available(iOS 27.1, *) {
-            content.toolbarMinimizationBehavior(.never, for: .navigationBar)
+            content.toolbarMinimizationBehavior(isDuo ? .never : .automatic, for: .navigationBar)
         } else {
             content
         }
@@ -420,7 +426,7 @@ private struct HomeExpensesPage: View {
 
     /// The first cards leave the fold in this order.
     private var places: [Expense.ID: Int] {
-        Dictionary(uniqueKeysWithValues: shown.prefix(6).enumerated().map { ($0.element.id, $0.offset) })
+        DuoOpening.places(of: shown.map(\.id))
     }
 
     var body: some View {
@@ -444,7 +450,7 @@ private struct HomeExpensesPage: View {
                             .listRowBackground(Color.clear)
                     }
                     ForEach(shown) { expense in
-                        HomeExpenseRow(expense: expense, onEdit: onEdit, onDelete: onDelete, place: DuoFeatures.openingAnimation ? places[expense.id] ?? 6 : 0)
+                        HomeExpenseRow(expense: expense, onEdit: onEdit, onDelete: onDelete, place: DuoFeatures.openingAnimation ? places[expense.id] ?? 6 : nil)
                     }
                 }
                 .listStyle(.plain)

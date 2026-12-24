@@ -37,6 +37,7 @@ struct HomeView: View {
     @State private var form = ExpenseFormLink()
     @Environment(\.devicePosture) private var posture
     @Environment(\.outerScreen) private var outerScreen
+    @Environment(\.isDuo) private var isDuo
     @State private var expensePendingDeletion: Expense?
     @State private var showDeleteConfirmation = false
     @State private var showDeleteError = false
@@ -63,7 +64,7 @@ struct HomeView: View {
                         categoryBudgets: categoryBudgets,
                         onEdit: edit,
                         onDelete: confirmDeletion,
-                        onAdd: { expenseSheet = .add },
+                        onAdd: add,
                         onOpenSplitBill: onOpenSplitBill
                     )
                 } else {
@@ -89,7 +90,7 @@ struct HomeView: View {
                         // MARK: - Transaction List Section
                         if filteredExpenses.isEmpty {
                             HomeEmptyState(
-                                onAddExpense: { expenseSheet = .add },
+                                onAddExpense: add,
                                 onOpenSplitBill: onOpenSplitBill
                             )
                             .listRowBackground(Color.clear)
@@ -133,17 +134,17 @@ struct HomeView: View {
                         }
                         .accessibilityLabel(L10n.isZh ? "导出账单" : "Export expenses")
                         .accessibilityHint(L10n.isZh ? "导出当前月份的账单 CSV 文件" : "Exports this month's expenses as a CSV file.")
-                        .disabled(isReadingBesideButtons)
+                        .disabled(areButtonsWaiting)
                     }
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
-                    let buttonColor = themeColor.opacity(isReadingBesideButtons ? 0.35 : 1)
+                    let buttonColor = themeColor.opacity(areButtonsWaiting ? 0.35 : 1)
                     HomeScanButton(controller: scanner, themeColor: buttonColor)
-                        .disabled(isReadingBesideButtons)
-                    Button(action: { expenseSheet = .add }) {
+                        .disabled(areButtonsWaiting)
+                    Button(action: add) {
                         Image(systemName: "plus").font(.system(size: 20, weight: .bold)).foregroundStyle(buttonColor)
                     }
-                    .disabled(isReadingBesideButtons)
+                    .disabled(areButtonsWaiting)
                     .accessibilityLabel(L10n.isZh ? "添加账单" : "Add expense")
                     .accessibilityHint(L10n.isZh ? "手动记录一笔新支出" : "Record a new expense.")
                 }
@@ -202,8 +203,15 @@ struct HomeView: View {
     }
 
     /// On iPhone Duo the buttons are in a column of their own, which nothing
-    /// covers while a receipt is read.
-    private var isReadingBesideButtons: Bool { DuoFeatures.twoPages && scanner.isReading }
+    /// covers while a receipt is read, and not always while a form is open.
+    private var areButtonsWaiting: Bool { isDuo && (scanner.isReading || expenseSheet != nil) }
+
+    /// On two pages, Home stays in reach beside an open form. Another form must
+    /// never take the place of one someone is typing in.
+    private func add() {
+        guard expenseSheet == nil else { return }
+        expenseSheet = .add
+    }
 
     private func edit(_ expense: Expense) {
         guard expenseSheet == nil else { return }
@@ -285,8 +293,9 @@ struct HomeExpenseRow: View {
     let expense: Expense
     let onEdit: (Expense) -> Void
     let onDelete: (Expense) -> Void
-    /// Among those that leave the fold when an iPhone Duo opens.
-    var place = 0
+    /// Among those that leave the fold when an iPhone Duo opens. Nil in the list
+    /// every other phone has.
+    var place: Int?
 
     var body: some View {
         Button {
@@ -301,7 +310,7 @@ struct HomeExpenseRow: View {
         .accessibilityHint(L10n.isZh ? "编辑这笔支出" : "Edit this expense")
         .background(Color(uiColor: .secondarySystemGroupedBackground))
         .cornerRadius(12)
-        .opensAsCard(place)
+        .modifier(OpeningCard(place: place))
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) {
                 onDelete(expense)

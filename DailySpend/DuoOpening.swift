@@ -105,6 +105,12 @@ extension DuoOpening {
         let start = 0.05 + 0.085 * Double(min(max(index, 0), 5))
         return settle(part(progress, from: start, to: start + 0.5))
     }
+
+    /// The order of the first six. Two expenses can share an ID, after one
+    /// backup was restored on two phones that sync.
+    static func places(of ids: [UUID]) -> [UUID: Int] {
+        Dictionary(ids.prefix(6).enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
+    }
 }
 
 // MARK: - The hinge moves it
@@ -251,8 +257,6 @@ private struct HostFinder: UIViewRepresentable {
 
 extension View {
     /// A card that leaves the fold in its turn.
-    func opensAsCard(_ index: Int) -> some View { modifier(OpeningSlide(index: index)) }
-
     /// A second page that leaves the fold in one piece.
     func opensAsPage() -> some View { modifier(OpeningSlide(index: nil)).modifier(OpeningFold()) }
 
@@ -264,6 +268,15 @@ extension View {
 
     /// The month's card, growing from its size on the outer screen.
     func opensAsMonth(cornerRadius: CGFloat, color: Color) -> some View { modifier(OpeningMonth(cornerRadius: cornerRadius, color: color)) }
+}
+
+/// `place` never changes for a row, so neither branch replaces the other.
+struct OpeningCard: ViewModifier {
+    let place: Int?
+
+    func body(content: Content) -> some View {
+        if let place { content.modifier(OpeningSlide(index: place)) } else { content }
+    }
 }
 
 private struct OpeningSlide: ViewModifier {

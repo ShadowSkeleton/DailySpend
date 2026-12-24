@@ -218,4 +218,11 @@ final class DuoOpeningTests: XCTestCase {
         }
         XCTAssertTrue(RingPart(start: 0, end: 1, outer: 0.9).path(in: .zero).isEmpty)
     }
+
+    /// Two expenses can share an ID. Home used to stop the app over that.
+    func testTwoExpensesWithOneIDOpenHome() {
+        let one = UUID(), other = UUID()
+        XCTAssertEqual(DuoOpening.places(of: [one, other, one]), [one: 0, other: 1])
+        XCTAssertEqual(DuoOpening.places(of: (0..<9).map { _ in UUID() }).count, 6)
+    }
 }

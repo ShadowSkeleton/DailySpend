@@ -36,6 +36,10 @@ struct SplitBillBasketView: View {
     @State private var newItemName = ""
     @State private var newItemPrice: Double?
     @FocusState private var focusedField: SplitBasketFocusField?
+    /// iOS puts the keyboard away when the phone folds. That is not moving on,
+    /// so the item being typed stays in its row.
+    @State private var typing = FoldedWhileTyping()
+    @State private var addedByLeaving: (id: UUID, name: String, price: Double)?
 
 
     private enum PersonEditor: Identifiable {
@@ -114,8 +118,25 @@ struct SplitBillBasketView: View {
         .onChange(of: focusedField) { oldField, newField in
             let wasEditingItem = oldField == .itemName || oldField == .itemPrice
             let isEditingItem = newField == .itemName || newField == .itemPrice
-            if wasEditingItem && !isEditingItem { commitPendingItem() }
+            if isEditingItem {
+                typing.stopped = nil
+                addedByLeaving = nil
+            } else if wasEditingItem {
+                typing.stopped = Date()
+                guard typing.moment == nil, let price = newItemPrice else { return }
+                let name = newItemName
+                if commitPendingItem(), let item = session.items.last { addedByLeaving = (item.id, name, price) }
+            }
         }
+        .onChange(of: posture) { _, _ in
+            typing.folded = Date()
+            if typing.moment != nil, let item = addedByLeaving {
+                session.removeItem(id: item.id)
+                (newItemName, newItemPrice) = (item.name, item.price)
+                addedByLeaving = nil
+            }
+        }
+        .modifier(TypingThroughFolding(field: focusedField) { focusedField = $0 })
         .onReceive(session.objectWillChange) { _ in
             DispatchQueue.main.async { updateReceipt() }
         }
