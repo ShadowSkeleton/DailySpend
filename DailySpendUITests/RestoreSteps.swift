@@ -103,8 +103,14 @@ struct RestoreSteps {
     private func saveFile() {
         let save = app.buttons["Save"].firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: patience), "Files")
-        // Files can show Save before it is ready for it.
+        // Files can show Save before it is ready for it. On the outer screen of
+        // iPhone Duo it also moves Save while it opens, and puts its X there.
         for _ in 0..<5 {
+            var place = CGRect.null
+            for _ in 0..<20 where save.exists && save.frame != place {
+                place = save.frame
+                Thread.sleep(forTimeInterval: 0.6)
+            }
             save.tap()
             if save.waitForNonExistence(timeout: 5) { return }
         }
