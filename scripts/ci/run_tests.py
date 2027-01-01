@@ -4,9 +4,11 @@
 import argparse
 import json
 from pathlib import Path
+import platform
 import re
 import subprocess
 import sys
+import time
 import uuid
 import os
 
@@ -25,6 +27,22 @@ DEBUG_ONLY_UI_TESTS = (
     "testQuickSplitTakesAScanWithAnotherNumberFormat",
     "testWhatsNewOffersABackupAfterAnUpdate",
     "testWhatsNewInChinese",
+)
+
+
+# Two Macs can share the tests. The first one takes these: the unit tests and
+# the slowest screen tests, about half of the time. The second one takes
+# everything else, so a new or renamed test always runs, whatever is listed here.
+FIRST_PART = (
+    "DailySpendTests",
+    "DailySpendUITests/DailySpendUITests/testByItemScansAddOnsAndQuantities",
+    "DailySpendUITests/DailySpendUITests/testAboutRemainsReadableAtAccessibilityTextSize",
+    "DailySpendUITests/DailySpendUITests/testEveryNumberFieldKeepsWhatIsTyped",
+    "DailySpendUITests/DailySpendUITests/testTransactionCardOpensOnFirstTapAcrossItsEntireArea",
+    "DailySpendUITests/DailySpendUITests/testTheKeyboardComesWithNewExpense",
+    "DailySpendUITests/DailySpendUITests/testWhatsNewWelcomesANewInstall",
+    "DailySpendUITests/DailySpendUITests/testFillingInReplacesAnAmountStillBeingTyped",
+    "DailySpendUITests/DailySpendUITests/testTheAmountOnScreenIsTheAmountSaved",
 )
 
 
@@ -72,12 +90,38 @@ def left_out(configuration: str, device: str) -> list[str]:
     return tests
 
 
+def chosen_tests(configuration: str, device: str, part: str) -> list[str]:
+    """What xcodebuild is told to run. The two parts together are always all."""
+    without = left_out(configuration, device)
+    if part == "1":
+        return [f"-only-testing:{test}" for test in FIRST_PART if test not in without]
+    if part == "2":
+        without += [test for test in FIRST_PART if test not in without]
+    return [f"-skip-testing:{test}" for test in without]
+
+
+def slowest_tests(result_bundle: Path, count: int = 8) -> list[str]:
+    """Names and seconds, to keep the two parts even. Never fails a run."""
+    try:
+        nodes = json.loads(output("xcrun", "xcresulttool", "get", "test-results", "tests", "--path", str(result_bundle)))["testNodes"]
+        found = []
+        while nodes:
+            node = nodes.pop()
+            nodes += node.get("children") or []
+            if node.get("nodeType") == "Test Case":
+                found.append((float(node.get("durationInSeconds") or 0), node.get("name")))
+        return [f"{seconds:.0f} s {name}" for seconds, name in sorted(found, reverse=True)[:count]]
+    except (KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError):
+        return []
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--configuration", choices=["Debug", "Release"], required=True)
     parser.add_argument("--xcode-version", required=True, help="Expected exact Xcode version, e.g. 26.6")
     parser.add_argument("--ios-major", required=True, type=int)
     parser.add_argument("--output-dir", required=True, type=Path)
+    parser.add_argument("--part", choices=["all", "1", "2"], default="all", help="Half of the tests, for two Macs side by side; all by default")
     parser.add_argument("--device", help='An iPhone by its exact name, e.g. "iPhone Duo"; a regular one by default')
     arguments = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
@@ -105,22 +149,41 @@ def main() -> int:
     cleanup_ok = True
     status = 1
     try:
+        # The simulator starts while the app is built, instead of before it.
+        started = time.monotonic()
         subprocess.run(["xcrun", "simctl", "boot", simulator], check=True)
-        subprocess.run(["xcrun", "simctl", "bootstatus", simulator, "-b"], check=True)
-        command = [
-            "xcodebuild", "test", "-quiet",
+        derived_data = destination / "DerivedData"
+        build = [
+            "xcodebuild", "build-for-testing", "-quiet",
             "-project", str(root / "DailySpend.xcodeproj"), "-scheme", "DailySpend",
             "-configuration", arguments.configuration,
-            "-destination", f"platform=iOS Simulator,id={simulator}",
-            "-derivedDataPath", str(destination / "DerivedData"),
-            "-resultBundlePath", str(result_bundle),
-            "-parallel-testing-enabled", "NO",
+            "-destination", "generic/platform=iOS Simulator",
+            "-derivedDataPath", str(derived_data),
             "-disableAutomaticPackageResolution", "-skipPackageUpdates",
             "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO", "DEVELOPMENT_TEAM=",
             "ENABLE_TESTABILITY=YES",
+            # Only for the processor the simulator runs on, and no index, which
+            # only Xcode's editor uses. Neither changes the code under test.
+            f"ARCHS={platform.machine()}", "COMPILER_INDEX_STORE_ENABLE=NO",
         ]
-        command += [f"-skip-testing:{test}" for test in left_out(arguments.configuration, device["name"])]
-        status = subprocess.run(command, cwd=root).returncode
+        status = subprocess.run(build, cwd=root).returncode
+        print(f"Built in {time.monotonic() - started:.0f} s (exit {status})", flush=True)
+        if status == 0:
+            subprocess.run(["xcrun", "simctl", "bootstatus", simulator, "-b"], check=True, stdout=subprocess.DEVNULL)
+            plans = list((derived_data / "Build/Products").glob("*.xctestrun"))
+            if len(plans) != 1:
+                raise RuntimeError(f"Expected one test plan, found {len(plans)}.")
+            started = time.monotonic()
+            command = [
+                "xcodebuild", "test-without-building", "-quiet",
+                "-xctestrun", str(plans[0]),
+                "-destination", f"platform=iOS Simulator,id={simulator}",
+                "-resultBundlePath", str(result_bundle),
+                "-parallel-testing-enabled", "NO",
+            ]
+            command += chosen_tests(arguments.configuration, device["name"], arguments.part)
+            status = subprocess.run(command, cwd=root).returncode
+            print(f"Tested in {time.monotonic() - started:.0f} s (exit {status})", flush=True)
         if result_bundle.exists():
             summary = json.loads(output("xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(result_bundle)))
             safe_summary = {
@@ -129,6 +192,8 @@ def main() -> int:
             }
             (destination / "summary.json").write_text(json.dumps(safe_summary, indent=2) + "\n")
             print(f"Test counts: {json.dumps(safe_summary)}", flush=True)
+            slowest = slowest_tests(result_bundle)
+            print(f"Slowest: {'; '.join(slowest)}", flush=True)
             # Tests use synthetic data only, so a failure's message can be public.
             for failure in (summary.get("testFailures") or [])[:20]:
                 message = " ".join(str(failure.get("failureText")).split())[:300]
@@ -139,7 +204,8 @@ def main() -> int:
             summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
             if summary_path:
                 with open(summary_path, "a") as stream:
-                    stream.write(f"### {arguments.configuration} simulator tests\n\n")
+                    part = "" if arguments.part == "all" else f", part {arguments.part} of 2"
+                    stream.write(f"### {arguments.configuration} simulator tests{part}\n\n")
                     stream.write(f"{version.replace(chr(10), '; ')}; iOS {runtime['version']}; {device['name']}\n\n")
                     stream.write(f"Counts: `{json.dumps(safe_summary)}`\n\n")
                     if arguments.configuration == "Release":
