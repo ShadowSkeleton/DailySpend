@@ -58,6 +58,7 @@ struct HomeView: View {
                         expenses: shown,
                         choice: $choice,
                         form: expenseSheet == nil ? nil : form,
+                        link: form,
                         scanner: scanner,
                         showsMonthPicker: $showsMonthPicker,
                         themeColor: themeColor,
@@ -182,12 +183,12 @@ struct HomeView: View {
                 Text(deleteErrorMessage)
             }
         }
-        .receiptScanning(scanner, themeColor: themeColor, progress: .firstPage)
+        .receiptScanning(scanner, themeColor: themeColor, progress: .ownFirstPage)
         .onChange(of: expenseSheet == nil) { _, isClosed in if isClosed { form.close() } }
         .onAppear {
             scanner.onDraft = { draft in
                 guard expenseSheet == nil else { return }
-                form.show(draft, photo: scanner.photo)
+                form.show(draft, sheet: scanner.sheet)
                 expenseSheet = .review(draft)
             }
             openPendingQuickAdd()

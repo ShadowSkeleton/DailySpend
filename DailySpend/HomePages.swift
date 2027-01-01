@@ -38,10 +38,10 @@ final class ExpenseFormLink {
         var number = 0
     }
 
-    /// What a scan filled the form with, and the photo it was read from.
+    /// What a scan filled the form with, and the receipt it was read from.
     struct Receipt {
         let draft: ReceiptDraft
-        let photo: [ReceiptPage]
+        let sheet: ReceiptSheet?
     }
 
     fileprivate(set) var category: String?
@@ -59,8 +59,8 @@ final class ExpenseFormLink {
         self.scanner = scanner
     }
 
-    func show(_ draft: ReceiptDraft, photo: [ReceiptPage]) {
-        receipt = Receipt(draft: draft, photo: photo)
+    func show(_ draft: ReceiptDraft, sheet: ReceiptSheet?) {
+        receipt = Receipt(draft: draft, sheet: sheet)
     }
 
     func dismissReceipt() {
@@ -229,6 +229,9 @@ struct HomePages: View {
     @Binding var choice: HomeChoice
     /// The open form, if there is one.
     let form: ExpenseFormLink?
+    /// What a scan found, also in the moment before its form is open. Without
+    /// it the month would flash up between the two.
+    let link: ExpenseFormLink
     /// Home's own scans, which open a form when they are done.
     let scanner: ReceiptScanController
     @Binding var showsMonthPicker: Bool
@@ -244,12 +247,18 @@ struct HomePages: View {
     var body: some View {
         let scan = form == nil ? scanner : form?.scanner
         FoldAwarePanes {
-            if scan?.isReading == true || form?.receipt != nil {
-                HomeReceiptPage(scan: scan, form: form, themeColor: themeColor)
-            } else {
-                HomeMonthPage(month: $month, expenses: expenses, choice: $choice, form: form, showsMonthPicker: $showsMonthPicker, themeColor: themeColor,
-                              isBudgetEnabled: isBudgetEnabled, budgetAmount: budgetAmount, categoryBudgets: categoryBudgets)
+            let showsReceipt = scan?.isReading == true || link.receipt != nil
+            ZStack {
+                if showsReceipt {
+                    HomeReceiptPage(scan: scan, form: link, themeColor: themeColor)
+                        .transition(.opacity)
+                } else {
+                    HomeMonthPage(month: $month, expenses: expenses, choice: $choice, form: form, showsMonthPicker: $showsMonthPicker, themeColor: themeColor,
+                                  isBudgetEnabled: isBudgetEnabled, budgetAmount: budgetAmount, categoryBudgets: categoryBudgets)
+                        .transition(.opacity)
+                }
             }
+            .animation(.easeOut(duration: 0.2), value: showsReceipt)
         } secondary: {
             HomeExpensesPage(isWaiting: scanner.isReading, month: month, isEmpty: expenses.isEmpty, shown: choice.expenses(in: expenses), choice: $choice, themeColor: themeColor,
                              onEdit: onEdit, onDelete: onDelete, onAdd: onAdd, onOpenSplitBill: onOpenSplitBill)
@@ -265,22 +274,30 @@ struct HomePages: View {
 /// the month until the form is done.
 private struct HomeReceiptPage: View {
     let scan: ReceiptScanController?
-    let form: ExpenseFormLink?
+    let form: ExpenseFormLink
     let themeColor: Color
 
     var body: some View {
         let reading = scan.flatMap { $0.isReading ? $0 : nil }
-        let draft = reading == nil ? form?.receipt?.draft.checked(with: form?.amount) : nil
-        ReceiptPhotoPage(photo: reading?.photo ?? form?.receipt?.photo ?? [], isReading: reading != nil, total: draft?.totalPlace,
-                         totalColor: draft.map { ReceiptDraftWords(draft: $0, context: .expense).totalColor(themeColor) } ?? themeColor, themeColor: themeColor) {
+        let draft = reading == nil ? form.receipt?.draft.checked(with: form.amount) : nil
+        ZStack {
             if let reading {
-                ReceiptReadingRow(themeColor: themeColor, onCancel: reading.cancel)
-            } else if let draft {
-                ReceiptDraftBanner(draft: draft, context: .expense, themeColor: themeColor, isOnPage: true) {
-                    withAnimation(.snappy) { form?.dismissReceipt() }
+                ReceiptReadingPage(sheet: reading.sheet, places: reading.places, themeColor: themeColor, onCancel: reading.cancel)
+                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                    .zIndex(1)
+            } else {
+                ReceiptPhotoPage(sheet: form.receipt?.sheet, total: draft?.totalPlace,
+                                 totalColor: draft.map { ReceiptDraftWords(draft: $0, context: .expense).totalColor(themeColor) } ?? themeColor, themeColor: themeColor) {
+                    if let draft {
+                        ReceiptDraftBanner(draft: draft, context: .expense, themeColor: themeColor, isOnPage: true) {
+                            withAnimation(.snappy) { form.dismissReceipt() }
+                        }
+                    }
                 }
+                .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
         }
+        .animation(.easeOut(duration: 0.2), value: reading == nil)
     }
 }
 

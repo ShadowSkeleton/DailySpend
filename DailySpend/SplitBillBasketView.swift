@@ -13,6 +13,8 @@ struct SplitBillBasketView: View {
     @Binding var resetTrigger: Bool
     var onUpdateReceiptData: ((ReceiptData) -> Void)?
     var onRequestShare: (() -> Void)?
+    /// While a receipt is read.
+    var onReading: ((Bool) -> Void)?
     var onRecord: ((SplitRecord) -> Void)?
     var isPreparingShare = false
     /// What the tab keeps free at the top of the first of two pages.
@@ -88,7 +90,8 @@ struct SplitBillBasketView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Color(uiColor: .systemGroupedBackground))
-        .receiptScanning(scanner, themeColor: themeColor, progress: .secondPage)
+        .receiptScanning(scanner, themeColor: themeColor, progress: .firstPage)
+        .onChange(of: scanner.isReading) { _, isReading in onReading?(isReading) }
         .receiptDropTarget(scanner, themeColor: themeColor, isEnabled: draftAwaitingChoice == nil && !isPreparingShare)
         .modifier(ScannedItemsQuestion(draft: $draftAwaitingChoice, isAsked: posture == .compact, onChoose: apply))
         .alert(personEditorTitle, isPresented: Binding(get: { personEditor != nil }, set: { if !$0 { personEditor = nil } })) {
@@ -336,7 +339,8 @@ struct SplitBillBasketView: View {
     }
 
     private func apply(_ draft: ReceiptDraft, replacingItems: Bool) {
-        withAnimation {
+        // Two pages take it in under the receipt, and come back finished.
+        withAnimation(scanner.isReading && posture != .compact ? nil : .default) {
             session.apply(draft, replacingItems: replacingItems)
             scannedDraft = draft
             page = .scan

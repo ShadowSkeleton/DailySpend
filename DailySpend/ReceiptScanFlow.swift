@@ -21,6 +21,12 @@ final class ReceiptScanController {
     /// What is being read, for the page of an open iPhone Duo that shows it.
     /// It is gone as soon as the reading ends; `onDraft` can still see it.
     private(set) var photo: [ReceiptPage] = []
+    /// The same without the table it lies on, a moment later.
+    private(set) var sheet: ReceiptSheet?
+    /// Where its dishes and total are, once its text is recognized.
+    private(set) var places: ReceiptReadingPlaces?
+    /// Counts the readings, so that an earlier one can't say where things are.
+    @ObservationIgnored private var reading = 0
 
     @ObservationIgnored var onDraft: ((ReceiptDraft) -> Void)?
     @ObservationIgnored private let reader: any ReceiptReading
@@ -28,8 +34,11 @@ final class ReceiptScanController {
     @ObservationIgnored var showsPhoto: Bool
     @ObservationIgnored private var readingTask: Task<Void, Never>?
 
-    init(reader: any ReceiptReading = ReceiptReader(), showsPhoto: Bool = false) {
+    @ObservationIgnored private let finder: ReceiptCutout.Finder
+
+    init(reader: any ReceiptReading = ReceiptReader(), showsPhoto: Bool = false, finder: @escaping ReceiptCutout.Finder = { PaperFinding(in: $0) }) {
         self.reader = reader
+        self.finder = finder
         self.showsPhoto = showsPhoto
     }
 
@@ -48,8 +57,13 @@ final class ReceiptScanController {
             // Holds the reading on screen long enough to inspect it.
             isReading = true
             photo = page.map { [$0] } ?? []
-            readingTask = Task {
+            (sheet, places) = (nil, nil)
+            reading += 1
+            readingTask = Task { [reading] in
+                await cutOut(in: reading)
                 let pages = (try? await ReceiptReader.recognize(photo)) ?? []
+                places = ReceiptReadingPlaces(pages)
+                await keepInSight(places?.all ?? [], in: reading)
                 if isSlow { try? await Task.sleep(for: .seconds(6)) }
                 guard !Task.isCancelled else { return }
                 var draft = ReceiptDraft.uiTestSample.placed(in: pages)
@@ -82,9 +96,15 @@ final class ReceiptScanController {
         readingTask?.cancel()
         isReading = true
         photo = showsPhoto ? pages : []
-        readingTask = Task {
+        (sheet, places) = (nil, nil)
+        reading += 1
+        let onRecognized = showsPhoto ? shower(of: reading) : nil
+        readingTask = Task { [reading] in
+            async let cut: Void = cutOut(in: reading)
             do {
-                let draft = try await reader.read(pages)
+                let draft = if let onRecognized { try await reader.read(pages, onRecognized: onRecognized) } else { try await reader.read(pages) }
+                await cut
+                await keepInSight([draft.totalPlace].compactMap(\.self), in: reading)
                 guard !Task.isCancelled else { return }
                 finish(draft)
             } catch {
@@ -97,10 +117,42 @@ final class ReceiptScanController {
         }
     }
 
+    /// Takes the places from where the text is recognized to the page that
+    /// shows them, unless another reading has begun since.
+    private func shower(of reading: Int) -> @Sendable (ReceiptReadingPlaces) -> Void {
+        { [weak self] places in
+            Task { @MainActor [weak self] in
+                guard let self, isReading, reading == self.reading else { return }
+                self.places = places
+                await keepInSight(places.all, in: reading)
+            }
+        }
+    }
+
+    /// Takes the receipt off the table it lies on, while its text is read.
+    private func cutOut(in reading: Int) async {
+        guard !photo.isEmpty else { return }
+        let sheet = await ReceiptSheet.make(of: photo, finder: finder)
+        guard isReading, reading == self.reading else { return }
+        self.sheet = sheet
+        await keepInSight(places?.all ?? [], in: reading)
+    }
+
+    /// With two receipts in one photo, the other one can be what is read. Then
+    /// the whole photo is shown.
+    private func keepInSight(_ places: [ReceiptPlace], in reading: Int) async {
+        guard let sheet, sheet.isCut, !sheet.has(places) else { return }
+        let whole = await ReceiptSheet.make(of: photo, cutting: false)
+        guard isReading, reading == self.reading else { return }
+        self.sheet = whole
+    }
+
     private func finish(_ draft: ReceiptDraft? = nil) {
-        isReading = false
+        // The result first, so that there is never a moment with neither.
         if let draft { onDraft?(draft) }
+        isReading = false
         photo = []
+        (sheet, places) = (nil, nil)
     }
 
     /// Not while something is being read or asked.
@@ -156,9 +208,13 @@ final class ReceiptScanController {
 enum ReceiptReadingPlace {
     /// Over this view, as on every other device.
     case here
-    /// On the first or the second page of an open iPhone Duo. While the phone
-    /// stands on a table, on the half that faces you.
-    case firstPage, secondPage
+    /// On the first page of an open iPhone Duo, in place of what it shows:
+    /// wherever a scan starts, the receipt is on the same side. While the phone
+    /// stands on a table, that is the half that faces you.
+    case firstPage
+    /// The same, but the first page sees to it itself, because it goes on to
+    /// show the receipt beside the form.
+    case ownFirstPage
     /// On the page beside this view, which waits meanwhile.
     case pageBeside
 }
@@ -182,10 +238,13 @@ private struct ReceiptScanningModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // Under the receipt it takes in what was read at once. Then it
+            // comes back finished, instead of moving while it appears.
+            .transaction(value: controller.isReading) { if isPage { $0.animation = nil } }
             .onChange(of: isDuo, initial: true) { _, isDuo in controller.showsPhoto = isDuo }
             // What lies under a veil waits, also for VoiceOver. A view that
             // shows the progress on a page of its own sees to it itself.
-            .disabled(controller.isReading && place == .secondPage && posture != .compact)
+            .disabled(controller.isReading && place == .firstPage && posture != .compact)
             .fullScreenCover(isPresented: $controller.isCameraPresented) {
                 ReceiptScannerView(
                     onCapture: { pages in
@@ -208,10 +267,21 @@ private struct ReceiptScanningModifier: ViewModifier {
             }
             .overlay {
                 if controller.isReading {
-                    progress.transition(.opacity)
+                    if isPage {
+                        // On a page, one thing goes before the next comes: first
+                        // what was there, and at the end the reading. So words
+                        // are never on top of others.
+                        FoldAwarePanes { ReceiptReadingVeil.background.ignoresSafeArea() } secondary: { Color.clear }
+                            .ignoresSafeArea(.keyboard, edges: .bottom)
+                            .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.14)), removal: .opacity.animation(ReceiptReadingPage.handover)))
+                        progress.transition(.opacity.animation(.easeOut(duration: 0.14)))
+                    } else {
+                        progress.transition(.opacity)
+                    }
                 }
             }
             .animation(.snappy, value: controller.isReading)
+            .overlay { if isPage { SecondPageVeil(isReading: controller.isReading) } }
             .onChange(of: controller.isReading) { _, isReading in motion?.isReadingReceipt = isReading }
             .alert(L10n.scanTipTitle, isPresented: $controller.isCameraTipPresented) {
                 Button(L10n.dontShowAgain) { showScanTip = false; controller.isCameraPresented = true }
@@ -227,25 +297,20 @@ private struct ReceiptScanningModifier: ViewModifier {
             }
     }
 
+    private var isPage: Bool { posture != .compact && (place == .firstPage || posture == .tabletop && place == .ownFirstPage) }
+
     @ViewBuilder
     private var progress: some View {
-        let page = ReceiptPhotoPage(photo: controller.photo, isReading: true, themeColor: themeColor) {
-            ReceiptReadingRow(themeColor: themeColor, onCancel: controller.cancel)
-        }
-        .background(ReceiptReadingVeil.background.ignoresSafeArea())
+        let page = ReceiptReadingPage(sheet: controller.sheet, places: controller.places, themeColor: themeColor, onCancel: controller.cancel)
         switch (posture, place) {
         case (.compact, _), (_, .here), (.tabletop, .pageBeside):
             ReceiptReadingOverlay(themeColor: themeColor, onCancel: controller.cancel)
         case (.openFlat, .pageBeside):
             ReceiptReadingVeil()
-        case (.openFlat, .firstPage):
-            // The first page shows it by itself, and goes on to the result.
+        case (.openFlat, .ownFirstPage):
             FoldAwarePanes { Color.clear } secondary: { ReceiptReadingVeil() }
-        case (.openFlat, .secondPage):
-            FoldAwarePanes { ReceiptReadingVeil() } secondary: { page }
-                .ignoresSafeArea(.keyboard, edges: .bottom)
-        case (.tabletop, _):
-            FoldAwarePanes { page } secondary: { ReceiptReadingVeil() }
+        case (.openFlat, .firstPage), (.tabletop, _):
+            FoldAwarePanes { page } secondary: { Color.clear }
                 .ignoresSafeArea(.keyboard, edges: .bottom)
         }
     }
@@ -254,42 +319,44 @@ private struct ReceiptScanningModifier: ViewModifier {
 /// Lies over what waits for a scan to finish.
 private struct ReceiptReadingVeil: View {
     static var background: Color { Color(uiColor: .systemGroupedBackground) }
+    static let thickness = 0.7
 
     var body: some View {
-        Self.background.opacity(0.7)
+        Self.background.opacity(Self.thickness)
             .contentShape(Rectangle())
             .ignoresSafeArea()
             .accessibilityHidden(true)
     }
 }
 
-/// The steps of a reading under its photo, and the way out.
-struct ReceiptReadingRow: View {
-    let themeColor: Color
-    let onCancel: () -> Void
+/// The veil over the second page while the first one shows a receipt. What it
+/// covers can turn to something else once the receipt is read, and nobody should
+/// see two pages in one: so it hides everything for a moment before it goes.
+private struct SecondPageVeil: View {
+    let isReading: Bool
+    @State private var thickness = 0.0
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "doc.text.viewfinder")
-                .font(.largeTitle)
-                .foregroundStyle(themeColor)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                ReceiptReadingStatus(isOnPage: true)
-                Label(L10n.isZh ? "在此设备上处理" : "Processed on this device", systemImage: "lock.fill")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+        FoldAwarePanes { Color.clear } secondary: {
+            if thickness > 0 || isReading {
+                ReceiptReadingVeil.background.opacity(thickness)
+                    .contentShape(Rectangle())
+                    .ignoresSafeArea()
+                    .accessibilityHidden(true)
             }
-            Button(L10n.cancel, action: onCancel)
-                .font(.subheadline.weight(.semibold))
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
-                .tint(themeColor)
-                .accessibilityIdentifier("receipt-reading-cancel")
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(L10n.isZh ? "正在读取收据" : "Reading receipt")
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .allowsHitTesting(isReading)
+        .onChange(of: isReading, initial: true) { _, isReading in
+            if isReading {
+                withAnimation(.easeOut(duration: 0.14)) { thickness = ReceiptReadingVeil.thickness }
+            } else if thickness > 0 {
+                withAnimation(.easeOut(duration: 0.08)) { thickness = 1 } completion: {
+                    guard !self.isReading else { return }
+                    withAnimation(.easeInOut(duration: 0.3).delay(0.12)) { thickness = 0 }
+                }
+            }
+        }
     }
 }
 
@@ -334,14 +401,15 @@ private struct ReceiptReadingOverlay: View {
     let onCancel: () -> Void
 
     @State private var appeared = false
+    @State private var start = Date()
 
     var body: some View {
         ZStack {
             Color.black.opacity(0.12).ignoresSafeArea()
             VStack(spacing: 10) {
-                ReceiptReadingAnimation(themeColor: themeColor)
+                ReceiptReadingAnimation(themeColor: themeColor, start: start)
                     .padding(.bottom, 2)
-                ReceiptReadingStatus()
+                ReceiptReadingStatus(start: start)
                 Label(L10n.isZh ? "在此设备上处理" : "Processed on this device", systemImage: "lock.fill")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -364,77 +432,226 @@ private struct ReceiptReadingOverlay: View {
     }
 }
 
+/// What the reader is doing, in the order it is shown.
+nonisolated enum ReceiptReadingStep: Int, CaseIterable {
+    case reading, items, total, math
+
+    /// Each is shown this long. The last one stays until the reading ends.
+    static let duration: TimeInterval = 1.6
+
+    static func at(_ time: TimeInterval) -> ReceiptReadingStep {
+        ReceiptReadingStep(rawValue: min(max(Int(time / duration), 0), allCases.count - 1)) ?? .reading
+    }
+
+    /// How much of this step there is to see: it comes and goes smoothly.
+    func presence(at time: TimeInterval) -> Double {
+        let begin = Double(rawValue) * Self.duration, fade = 0.3
+        func soft(_ x: Double) -> Double { let x = min(max(x, 0), 1); return x * x * (3 - 2 * x) }
+        let coming = self == .reading ? 1 : soft((time - begin) / fade)
+        let going = self == Self.allCases.last ? 0 : soft((time - begin - Self.duration) / fade)
+        return coming * (1 - going)
+    }
+
+    var title: String {
+        switch self {
+        case .reading: L10n.isZh ? "正在读取收据…" : "Reading receipt…"
+        case .items: L10n.isZh ? "正在识别项目…" : "Finding the items…"
+        case .total: L10n.isZh ? "正在查找总额…" : "Spotting the total…"
+        case .math: L10n.isZh ? "正在核对金额…" : "Checking the math…"
+        }
+    }
+
+}
+
 /// Steps through what the reader is doing, so a few seconds of waiting
 /// feel like progress rather than a stall.
 private struct ReceiptReadingStatus: View {
-    /// Larger, and beside its symbol instead of under a picture.
-    var isOnPage = false
-    @State private var start = Date()
-
-    private let steps = L10n.isZh
-        ? ["正在读取收据…", "正在识别项目…", "正在查找总额…", "正在核对金额…"]
-        : ["Reading receipt…", "Finding the items…", "Spotting the total…", "Checking the math…"]
+    let start: Date
 
     var body: some View {
-        TimelineView(.periodic(from: start, by: 1.6)) { context in
-            let step = min(Int(context.date.timeIntervalSince(start) / 1.6), steps.count - 1)
-            Text(steps[step])
-                .font(isOnPage ? .title3.bold() : .headline)
-                .lineLimit(isOnPage ? 1 : nil)
-                .minimumScaleFactor(isOnPage ? 0.7 : 1)
-                .id(step)
-                .frame(maxWidth: .infinity, alignment: isOnPage ? .leading : .center)
-                .transition(.push(from: .bottom))
-                .animation(.snappy, value: step)
+        TimelineView(.periodic(from: start, by: ReceiptReadingStep.duration)) { context in
+            ReceiptReadingWords(step: ReceiptReadingStep.at(context.date.timeIntervalSince(start)))
         }
-        .frame(height: isOnPage ? 30 : 24)
-        .clipped()
     }
 }
 
-/// A receipt floating on a soft halo while a beam sweeps down it. Lines
-/// light up in the theme color as they are read, and sparkles twinkle
-/// around it. Reduce Motion shows the same picture standing still.
+/// What is being done now, in words that push each other away.
+struct ReceiptReadingWords: View {
+    let step: ReceiptReadingStep
+    /// Larger, on a page of its own.
+    var isOnPage = false
+    /// One line, at any text size.
+    @ScaledMetric(relativeTo: .headline) private var line: CGFloat = 24
+
+    var body: some View {
+        ZStack {
+            Text(step.title)
+                .font(isOnPage ? .title3.bold() : .headline)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .id(step)
+                .transition(.push(from: .bottom))
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: isOnPage ? line * 1.25 : line)
+        .clipped()
+        // Around both words, or the old ones would be gone at once.
+        .animation(.snappy, value: step)
+    }
+}
+
+/// A star that twinkles beside a receipt.
+struct ReceiptSparkle: View {
+    let size: CGFloat
+    let time: Double
+    let phase: Double
+    let themeColor: Color
+    let isStill: Bool
+
+    var body: some View {
+        let pulse = isStill ? 0.8 : (sin(time * 3 + phase) + 1) / 2
+        Image(systemName: "sparkle")
+            .font(.system(size: size, weight: .semibold))
+            .foregroundStyle(themeColor)
+            .scaleEffect(0.6 + 0.5 * pulse)
+            .rotationEffect(.degrees(pulse * 40))
+            .opacity(0.35 + 0.65 * pulse)
+    }
+}
+
+/// A receipt floating on a soft halo while it is read. First a beam sweeps
+/// down it, and lines light up in the theme color; then a magnifying glass
+/// goes from item to item, the total is outlined, and every line is ticked
+/// off. Reduce Motion shows one still picture for each step.
 private struct ReceiptReadingAnimation: View {
     let themeColor: Color
+    let start: Date
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var start = Date()
 
     private let paperSize = CGSize(width: 72, height: 94)
     private let lineWidths: [CGFloat] = [0.5, 0.82, 0.64, 0.74, 0.56]
 
     var body: some View {
-        TimelineView(.animation(paused: reduceMotion)) { context in
-            let time = reduceMotion ? 0.9 : context.date.timeIntervalSince(start)
-            // Down the receipt and back, easing at each end like a scanner.
-            let sweep = (1 - cos(time * 2.4)) / 2
-            ZStack {
-                Circle()
-                    .fill(themeColor.opacity(0.14))
-                    .frame(width: 118, height: 118)
-                    .scaleEffect(1 + 0.05 * sin(time * 2.4))
-                Circle()
-                    .stroke(themeColor.opacity(0.18), lineWidth: 1.5)
-                    .frame(width: 118, height: 118)
-                    .scaleEffect(1 + 0.18 * (time * 0.6).truncatingRemainder(dividingBy: 1))
-                    .opacity(reduceMotion ? 0 : 1 - (time * 0.6).truncatingRemainder(dividingBy: 1))
-
-                paper(sweep: sweep)
-                    .rotationEffect(.degrees(-4 + 3 * sin(time * 1.2)))
-                    .offset(y: -3 * sin(time * 2.4))
-
-                sparkle(size: 15, time: time, phase: 0).offset(x: 46, y: -40)
-                sparkle(size: 10, time: time, phase: 2.1).offset(x: -48, y: -22)
-                sparkle(size: 12, time: time, phase: 4.2).offset(x: 44, y: 38)
+        if reduceMotion {
+            TimelineView(.periodic(from: start, by: ReceiptReadingStep.duration)) { context in
+                let step = ReceiptReadingStep.at(context.date.timeIntervalSince(start))
+                // In the middle of a step, and with every line ticked at the end.
+                picture(at: 0.9, step: (Double(step.rawValue) + (step == .math ? 1.4 : 0.6)) * ReceiptReadingStep.duration)
             }
-            .frame(width: 140, height: 132)
+            .accessibilityHidden(true)
+        } else {
+            TimelineView(.animation) { context in
+                let time = context.date.timeIntervalSince(start)
+                picture(at: time, step: time)
+            }
+            .accessibilityHidden(true)
         }
-        .accessibilityHidden(true)
     }
 
-    private func paper(sweep: Double) -> some View {
+    /// `time` moves what always moves, and `step` what belongs to a step.
+    private func picture(at time: Double, step: Double) -> some View {
+        // Down the receipt and back, easing at each end like a scanner.
+        let sweep = (1 - cos(time * 2.4)) / 2
+        return ZStack {
+            Circle()
+                .fill(themeColor.opacity(0.14))
+                .frame(width: 118, height: 118)
+                .scaleEffect(1 + 0.05 * sin(time * 2.4))
+            Circle()
+                .stroke(themeColor.opacity(0.18), lineWidth: 1.5)
+                .frame(width: 118, height: 118)
+                .scaleEffect(1 + 0.18 * (time * 0.6).truncatingRemainder(dividingBy: 1))
+                .opacity(reduceMotion ? 0 : 1 - (time * 0.6).truncatingRemainder(dividingBy: 1))
+
+            ZStack {
+                paper(sweep: sweep, step: step)
+                glass(at: step)
+                ticks(at: step)
+            }
+            .rotationEffect(.degrees(-4 + 3 * sin(time * 1.2)))
+            .offset(y: -3 * sin(time * 2.4))
+
+            sparkle(size: 15, time: time, phase: 0).offset(x: 46, y: -40)
+            sparkle(size: 10, time: time, phase: 2.1).offset(x: -48, y: -22)
+            sparkle(size: 12, time: time, phase: 4.2).offset(x: 44, y: 38)
+                // The last tick is there.
+                .opacity(1 - ReceiptReadingStep.math.presence(at: step))
+        }
+        .frame(width: 140, height: 132)
+    }
+
+    // MARK: The story
+
+    /// Where the lines are on the paper, from its middle.
+    private func rowY(_ row: Int) -> CGFloat { -paperSize.height / 2 + 15 + CGFloat(row) * 12 }
+
+    /// Which item the magnifying glass is over, with the way between them.
+    private func glassRow(at step: Double) -> Double {
+        let part = (step - ReceiptReadingStep.duration) / ReceiptReadingStep.duration
+        let along = min(max(part, 0), 1) * Double(lineWidths.count - 1)
+        let row = along.rounded(.down), rest = along - row
+        // It rests on each item for a moment.
+        return row + min(max((rest - 0.35) / 0.65, 0), 1)
+    }
+
+    private func glass(at step: Double) -> some View {
+        let presence = ReceiptReadingStep.items.presence(at: step)
+        let row = glassRow(at: step)
+        return Image(systemName: "magnifyingglass")
+            .font(.system(size: 31, weight: .bold))
+            .foregroundStyle(themeColor)
+            .background(alignment: .topLeading) {
+                Circle().fill(.white.opacity(0.55)).frame(width: 23, height: 23).offset(x: 3, y: 3)
+            }
+            .shadow(color: .black.opacity(0.14), radius: 4, y: 2)
+            .scaleEffect(0.6 + 0.4 * presence)
+            .offset(x: 9 + 9 * sin(row * .pi * 0.9), y: rowY(0) + CGFloat(row) * 12 + 5)
+            .opacity(presence)
+    }
+
+    /// How many lines are checked, from 0 at the first item up to the total.
+    /// It rests there, and begins again until the reading ends.
+    private func checked(at step: Double) -> (rows: Double, fade: Double) {
+        let period = 3.0, time = max(0, step - Double(ReceiptReadingStep.math.rawValue) * ReceiptReadingStep.duration)
+        let turn = time.truncatingRemainder(dividingBy: period)
+        let along = min(turn / 1.9, 1) * Double(lineWidths.count), row = along.rounded(.down)
+        let rest = min(max((along - row - 0.3) / 0.7, 0), 1)
+        let out = 1 - min(max((turn - period + 0.3) / 0.3, 0), 1), back = time < period ? 1 : min(turn / 0.25, 1)
+        return (row + rest * rest * (3 - 2 * rest), out * back)
+    }
+
+    /// Each line is ticked off, and last the total.
+    private func ticks(at step: Double) -> some View {
+        let presence = ReceiptReadingStep.math.presence(at: step)
+        let (rows, fade) = checked(at: step)
+        return ForEach(0...lineWidths.count, id: \.self) { index in
+            let isTotal = index == lineWidths.count
+            let part = min(max((rows - Double(index) + (isTotal ? 0.25 : 0.1)) * 4, 0), 1)
+            Image(systemName: isTotal ? "checkmark.circle.fill" : "checkmark")
+                .font(.system(size: isTotal ? 17 : 9, weight: .heavy))
+                .foregroundStyle(themeColor)
+                .background { if isTotal { Circle().fill(.white).padding(-1.5) } }
+                .scaleEffect(part * (1 + 0.35 * sin(.pi * part)))
+                .offset(x: isTotal ? paperSize.width / 2 - 3 : 23, y: rowY(index))
+                .opacity(presence * fade)
+        }
+    }
+
+    /// How brightly a line glows. The beam lights it at first; then the glass
+    /// finds the items, the total shines alone, and each line is checked.
+    private func light(row: Int, sweep: Double, step: Double) -> Double {
+        let rows = lineWidths.count + 1, isTotal = row == rows - 1
+        let beam = lit(row: row, of: rows, sweep: sweep)
+        let found = isTotal ? 0 : min(max(glassRow(at: step) - Double(row) + 1, 0), 1)
+        let checks = checked(at: step), isChecked = min(max((checks.rows - Double(row) + 0.35) * 3, 0), 1) * checks.fade
+        return min(1, beam * ReceiptReadingStep.reading.presence(at: step) + found * ReceiptReadingStep.items.presence(at: step)
+            + (isTotal ? 1 : 0.25) * ReceiptReadingStep.total.presence(at: step) + (0.2 + 0.8 * isChecked) * ReceiptReadingStep.math.presence(at: step))
+    }
+
+    private func paper(sweep: Double, step: Double) -> some View {
         let rows = lineWidths.count + 1
+        let beam = ReceiptReadingStep.reading.presence(at: step), outline = ReceiptReadingStep.total.presence(at: step)
         return ZStack(alignment: .topLeading) {
             ReceiptPaperShape()
                 .fill(.white)
@@ -442,12 +659,21 @@ private struct ReceiptReadingAnimation: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(lineWidths.indices, id: \.self) { index in
-                    line(width: lineWidths[index], height: 4, lit: lit(row: index, of: rows, sweep: sweep))
+                    line(width: lineWidths[index], height: 4, lit: light(row: index, sweep: sweep, step: step))
                 }
                 HStack {
-                    line(width: 0.3, height: 6, lit: lit(row: rows - 1, of: rows, sweep: sweep))
+                    line(width: 0.3, height: 6, lit: light(row: rows - 1, sweep: sweep, step: step))
                     Spacer(minLength: 0)
-                    line(width: 0.36, height: 6, lit: lit(row: rows - 1, of: rows, sweep: sweep))
+                    line(width: 0.36, height: 6, lit: light(row: rows - 1, sweep: sweep, step: step))
+                }
+                .overlay {
+                    // As the total is outlined on the photo of a receipt.
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .stroke(themeColor, lineWidth: 2)
+                        .padding(.horizontal, -6)
+                        .padding(.vertical, -5)
+                        .scaleEffect(1.3 - 0.3 * outline)
+                        .opacity(outline)
                 }
             }
             .padding(.horizontal, 12)
@@ -463,6 +689,7 @@ private struct ReceiptReadingAnimation: View {
                         .shadow(color: themeColor, radius: 4)
                 }
                 .offset(y: sweep * (paperSize.height - 12) - 12)
+                .opacity(beam)
         }
         .frame(width: paperSize.width, height: paperSize.height)
         .clipShape(ReceiptPaperShape())
@@ -482,13 +709,7 @@ private struct ReceiptReadingAnimation: View {
     }
 
     private func sparkle(size: CGFloat, time: Double, phase: Double) -> some View {
-        let pulse = reduceMotion ? 0.8 : (sin(time * 3 + phase) + 1) / 2
-        return Image(systemName: "sparkle")
-            .font(.system(size: size, weight: .semibold))
-            .foregroundStyle(themeColor)
-            .scaleEffect(0.6 + 0.5 * pulse)
-            .rotationEffect(.degrees(pulse * 40))
-            .opacity(0.35 + 0.65 * pulse)
+        ReceiptSparkle(size: size, time: time, phase: phase, themeColor: themeColor, isStill: reduceMotion)
     }
 }
 
@@ -810,7 +1031,8 @@ extension ReceiptDraft {
     static var uiTestSample: ReceiptDraft {
         ReceiptDraft(
             merchant: "Harbor Noodle House",
-            date: Calendar.current.date(byAdding: .day, value: -1, to: Date()),
+            // Yesterday, but never last month: the app asks about that.
+            date: Calendar.current.date(byAdding: .day, value: Calendar.current.component(.day, from: Date()) == 1 ? 0 : -1, to: Date()),
             items: [
                 LineItem(name: "Spicy Beef Noodles", quantity: 1, price: Money(minorUnits: 1650)),
                 LineItem(name: "Dumplings", quantity: 2, price: Money(minorUnits: 1800)),

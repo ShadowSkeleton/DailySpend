@@ -339,6 +339,28 @@ do {
                lines, tilt: -0.012, row: afterName) { [item("消费合计", $0), item("会员折扣", -2120), item("应付金额", $0 - 2120), item("微信支付", $0 - 2120)] }
 }
 
+// 31 — Restaurant that breaks long names after 20 characters, with "1/Serving"
+// between the name and the price and the Chinese name below.
+do {
+    func dish(_ name: String, _ chinese: String, _ printed: String, _ cents: Int) -> [Row] {
+        var rest = Substring(name), rows: [Row] = []
+        while !rest.isEmpty {
+            rows.append(Row(left: rest.prefix(20).trimmingCharacters(in: .whitespaces), middle: rows.isEmpty ? printed : "", right: rows.isEmpty ? usd(cents) : ""))
+            rest = rest.dropFirst(20)
+        }
+        return rows + [Row(left: chinese)]
+    }
+    let subtotal = 18500, tax = percent(subtotal, 888)
+    receipts.append(Receipt(file: "31-wrapped-names-per-serving", rows: [
+        center("LANTERN PAVILION"), center("灯笼阁"), Row(left: "Table A12", right: "Guests:4"), Row(left: "2026-12-28", right: "18:20"),
+        Row(left: "Dishes", middle: "Qty", right: "Total")
+    ] + dish("Signature Pickled Cabbage Fish", "招牌酸菜鱼", "1/Mild", 5800) + dish("Stir-Fried Cauliflower with Smoked Pork", "熏肉炒花菜", "1/Serving", 1700)
+      + dish("A Bowl of Steamed Jasmine Rice", "一碗米饭", "4/Serving", 800) + dish("Harbor Lager", "海港啤酒", "3/Bottle", 1800)
+      + dish("Signature Pickled Cabbage Fish", "招牌酸菜鱼", "1/Spicy", 5800) + dish("Wok-Seared Black Pepper Beef", "黑椒牛肉粒", "1/Serving", 2600) + [
+        item("Subtotal", subtotal), item("Tax", tax), item("Total", subtotal + tax), item("Paid", 0), center("We need your feedback")
+    ], tilt: 0.012, quality: 0.6))
+}
+
 for receipt in receipts {
     let paperWidth: CGFloat = 760
     let rowHeight: CGFloat = 46

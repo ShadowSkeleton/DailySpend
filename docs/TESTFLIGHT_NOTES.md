@@ -1,5 +1,46 @@
 # DailySpend — TestFlight notes
 
+## Version 2.1 (21)
+
+Replaces build 20 for testers. Paste as "What to Test" for build 21 and confirm
+the uploaded build number in App Store Connect.
+
+> Thank you for testing. This build fixes what you found in build 20.
+>
+> First make a backup (Settings → Data Management → Create Encrypted Backup). Then install over your current version; don't delete the app.
+>
+> 1. The number of expenses, this month's total, and your limits are the same as before.
+> 2. In Split Bill, By Item, split a long bill between five or more people and tap Share Receipt. The picture should show every dish, from top to bottom. Build 20 could make it black.
+> 3. Share the picture again and choose Save Image. iOS asks once, and the picture is in Photos.
+> 4. Scan a receipt with long dish names and "1/Serving" before the price, as many Chinese restaurants print. Each dish should appear once, with its own price.
+> 5. Watch the picture while a receipt is read. It should follow the words below it.
+>
+> On an open iPhone Duo:
+> 6. Scan from Home and from Split Bill. Your receipt should be on the left page both times, without the table around it. Try a dark table, a light one, and a curled receipt.
+> 7. The magnifying glass should go over its dishes, and the outline should be around its total. Then the form or the bill should appear without a flash.
+>
+> Everything else from build 20 is still worth a look.
+>
+> If something is wrong, tell us what you did, and hide private details in screenshots.
+
+> 谢谢测试。上一版里发现的问题，这一版修好了。
+>
+> 请先备份（“设置”→“数据管理”→“创建加密备份”），再直接覆盖安装，不要删除 App。
+>
+> 1. 支出笔数、本月总额、分类预算，和更新前一样。
+> 2. 在“按项分账”里，把一张长账单分给五个人以上，再点“导出收据”。图片应该从头到尾都完整。上一版可能是一张黑图。
+> 3. 再导出一次，选“存储图像”。iOS 只问一次，图片就在“照片”里。
+> 4. 扫一张菜名会换行、价格前印着“1/Serving”的小票，很多中餐厅都这样打印。每道菜应该只出现一次，价格也是它自己的。
+> 5. 扫描时看看上面的动画，应该和下面的文字对得上。
+>
+> 展开的 iPhone Duo：
+> 6. 分别从首页和分账里扫描。小票都应该在左边那一页，周围看不到桌面。深色桌面、浅色桌面、卷起来的小票，都可以试试。
+> 7. 放大镜应该划过小票上的菜，总额那一行应该被圈出来。之后表单或账单会平稳出现，不会闪一下。
+>
+> 上一版的其他内容也值得再看看。
+>
+> 发现问题，请告诉我们操作步骤，截图时请遮住个人信息。
+
 ## Version 2.1 (20)
 
 Contains 2.0.1 (18) and 2.0.2 (19), which were never uploaded. Paste as "What to

@@ -680,7 +680,9 @@ final class ReceiptItemTableTests: XCTestCase {
             "21-burgers-two-of-a-dish": ["2x Cheeseburger | $25.98", "+ Add Bacon | $3.00", "+ No Onion", "1x Curly Fries | $4.95", "3x Root Beer | $8.85"],
             "23-barbecue-quantity-column": ["2 | Short Rib | 78.00", "1 | Bibimbap | 15.00", "+ Add Egg | 2.00", "1 | Kimchi Pancake | 13.00", "4 | Barley Tea | 10.00"],
             "24-diner-quantity-after-name": ["Eggs Benedict | 2 | 33.00", "French Toast | 1 | 13.75", "Drip Coffee | 3 | 9.75", "Hash Browns | 1 | 4.75"],
-            "25-chinese-add-ons": ["红油抄手 | 2 | 36.00", "+ 不要辣", "担担面 | 1 | 16.00", "+ 加煎蛋 | 3.00", "冰豆浆 | 3 | 12.00"]
+            "25-chinese-add-ons": ["红油抄手 | 2 | 36.00", "+ 不要辣", "担担面 | 1 | 16.00", "+ 加煎蛋 | 3.00", "冰豆浆 | 3 | 12.00"],
+            "31-wrapped-names-per-serving": ["Signature Pickled Cabbage Fish | 1 | 58.00", "Stir-Fried Cauliflower with Smoked Pork | 1 | 17.00",
+                                             "A Bowl of Steamed Jasmine Rice | 4 | 8.00", "Harbor Lager | 3 | 18.00", "Wok-Seared Black Pepper Beef | 1 | 26.00"]
         ]
         for (name, rows) in expected.sorted(by: { $0.key < $1.key }) {
             let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
