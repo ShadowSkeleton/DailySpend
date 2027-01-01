@@ -151,6 +151,7 @@ final class ReceiptDropTests: XCTestCase {
     // MARK: In front of the list on Home
 
     private final class Event: UIEvent {
+        nonisolated deinit { }
         private let kind: EventType
         init(_ kind: EventType) { self.kind = kind }
         override var type: EventType { kind }

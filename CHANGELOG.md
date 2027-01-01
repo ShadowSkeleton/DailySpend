@@ -19,6 +19,9 @@ What testers found in build 20, fixed before the App Store. Everything from
   before the price are read right. Each line used to count as a dish and take the
   next one's price. They are also read faster. Needs Apple Intelligence.
 
+- A rare way for the app to stop on iOS 18 to 26.3, from a fault in Swift itself,
+  can no longer happen. Nobody reported it; older systems showed it in tests.
+
 ### New
 
 - **Save Image** when you share a split receipt. iOS asks once whether DailySpend

@@ -87,6 +87,8 @@ private struct ReceiptPhotoView: UIViewRepresentable {
 }
 
 final class ReceiptPhotoScrollView: UIScrollView, UIScrollViewDelegate {
+    nonisolated deinit { }
+
     /// The paper is this wide inside; zooming does the rest.
     private static let paperWidth: CGFloat = 1_000
 

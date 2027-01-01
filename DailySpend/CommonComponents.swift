@@ -97,6 +97,7 @@ struct CategoryButton: View {
 
 /// What was typed in fields that are made again when an iPhone Duo folds.
 final class TypedNumbers {
+    nonisolated deinit { }
     var texts: [String: String] = [:]
     var folded: Date?
 

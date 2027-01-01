@@ -31,6 +31,8 @@ struct HomeChoice: Equatable {
 /// without end. Nothing is saved by it.
 @Observable
 final class ExpenseFormLink {
+    nonisolated deinit { }
+
     struct Request: Equatable {
         var category: String?
         var day: Date?

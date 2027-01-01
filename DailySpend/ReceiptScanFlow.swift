@@ -12,6 +12,12 @@ enum ReceiptCaptureSource {
 @MainActor
 @Observable
 final class ReceiptScanController {
+    // In iOS 18 to 26.3 the deinit Swift writes for a class of the main actor
+    // can stop the app: when a task-local value is set and no task runs. An
+    // empty one of our own doesn't go that way. Every such class has one, and
+    // `MainActorClassTests` looks for new ones.
+    nonisolated deinit { }
+
     var isCameraPresented = false
     var isPhotoPickerPresented = false
     var isCameraTipPresented = false

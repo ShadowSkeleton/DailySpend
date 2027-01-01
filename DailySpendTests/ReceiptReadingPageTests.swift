@@ -171,33 +171,39 @@ final class ReceiptReadingPageTests: XCTestCase {
     // MARK: - The controller
 
     private struct Reader: ReceiptReading {
+        /// It reads until this says so: how fast it goes depends on the Mac.
+        let end: AsyncStream<Void>
         func read(_ pages: [ReceiptPage]) async throws -> ReceiptDraft { ReceiptDraft(total: Money(minorUnits: 100), source: .textRecognition) }
         func read(_ pages: [ReceiptPage], onRecognized: @escaping @Sendable (ReceiptReadingPlaces) -> Void) async throws -> ReceiptDraft {
             onRecognized(ReceiptReadingPlaces(items: [ReceiptPlace(page: 0, frame: .zero, angle: 0)]))
-            try await Task.sleep(for: .milliseconds(300))
+            for await _ in end { break }
+            try Task.checkCancellation()
             return try await read(pages)
         }
     }
 
     func testThePlacesComeWhileReadingAndGoWithIt() async throws {
-        let scan = ReceiptScanController(reader: Reader(), showsPhoto: true)
+        let (end, ending) = AsyncStream.makeStream(of: Void.self)
+        let scan = ReceiptScanController(reader: Reader(end: end), showsPhoto: true)
         scan.read([try page([["Total", "1.00"]]).page])
         XCTAssertNil(scan.places)
-        try await Task.sleep(for: .milliseconds(120))
+        for _ in 0..<1_200 where scan.places == nil { try await Task.sleep(for: .milliseconds(25)) }
         XCTAssertTrue(scan.isReading)
         XCTAssertEqual(scan.places?.items.count, 1)
-        try await Task.sleep(for: .milliseconds(600))
+        ending.yield()
+        for _ in 0..<1_200 where scan.isReading { try await Task.sleep(for: .milliseconds(25)) }
         XCTAssertFalse(scan.isReading)
         XCTAssertNil(scan.places)
         // Only iPhone Duo shows them.
-        let other = ReceiptScanController(reader: Reader())
+        let other = ReceiptScanController(reader: Reader(end: AsyncStream { _ in }))
         other.read([try page([["Total", "1.00"]]).page])
         try await Task.sleep(for: .milliseconds(120))
         XCTAssertNil(other.places)
+        other.cancel()
     }
 
     func testACancelledReadingLeavesNoPlacesBehind() async throws {
-        let scan = ReceiptScanController(reader: Reader(), showsPhoto: true)
+        let scan = ReceiptScanController(reader: Reader(end: AsyncStream { _ in }), showsPhoto: true)
         scan.read([try page([["Total", "1.00"]]).page])
         scan.cancel()
         try await Task.sleep(for: .milliseconds(150))

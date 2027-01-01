@@ -10,6 +10,8 @@ import SwiftUI
 @MainActor
 @Observable
 final class AppRouter {
+    nonisolated deinit { }
+
     enum Action: Equatable {
         case addExpense
         case scanReceipt

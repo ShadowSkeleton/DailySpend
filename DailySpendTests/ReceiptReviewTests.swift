@@ -115,7 +115,7 @@ final class ReceiptReviewTests: XCTestCase {
     }
 
     private func blankImage(width: Int, height: Int, onRelease: (() -> Void)? = nil) throws -> CGImage {
-        final class Box { let action: (() -> Void)?; init(_ action: (() -> Void)?) { self.action = action } }
+        final class Box { let action: (() -> Void)?; init(_ action: (() -> Void)?) { self.action = action }; nonisolated deinit { } }
         let bytes = UnsafeMutableRawPointer.allocate(byteCount: width * height, alignment: 1)
         bytes.initializeMemory(as: UInt8.self, repeating: 255, count: width * height)
         let provider = try XCTUnwrap(CGDataProvider(dataInfo: Unmanaged.passRetained(Box(onRelease)).toOpaque(), data: bytes, size: width * height) { info, data, _ in

@@ -110,6 +110,7 @@ final class DuoSupportTests: XCTestCase {
     }
 
     private final class Log {
+        nonisolated deinit { }
         var shown: [String: [UUID]] = [:]
         var hidden: [String] = []
         var frames: [String: CGRect] = [:]
@@ -156,7 +157,7 @@ final class DuoSupportTests: XCTestCase {
 
     /// Settings keeps its second page instead, with what is open on it.
     func testTheSecondPageCanBeTheOneThatStays() async throws {
-        final class Opened { var path = [1, 2] }
+        final class Opened { var path = [1, 2]; nonisolated deinit { } }
         let log = Log(), opened = Opened()
         func panes(_ posture: DevicePosture) -> some View {
             FoldAwarePanes(lasting: .second) { Page(name: "first", log: log) } secondary: {

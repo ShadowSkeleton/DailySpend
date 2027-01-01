@@ -198,7 +198,8 @@ final class ReceiptCutoutTests: XCTestCase {
         func read(_ pages: [ReceiptPage]) async throws -> ReceiptDraft { ReceiptDraft(total: Money(minorUnits: 100), source: .textRecognition) }
         func read(_ pages: [ReceiptPage], onRecognized: @escaping @Sendable (ReceiptReadingPlaces) -> Void) async throws -> ReceiptDraft {
             onRecognized(ReceiptReadingPlaces(items: rows))
-            try await Task.sleep(for: .seconds(2))
+            // Until it is cancelled: how fast the picture is depends on the Mac.
+            try await Task.sleep(for: .seconds(120))
             return try await read(pages)
         }
     }
@@ -210,7 +211,7 @@ final class ReceiptCutoutTests: XCTestCase {
             let scan = ReceiptScanController(reader: Reader(rows: rows), showsPhoto: true, finder: { Self.bright(in: $0) })
             scan.read([page])
             XCTAssertNil(scan.sheet)
-            for _ in 0..<60 where scan.sheet?.isCut != isCut { try await Task.sleep(for: .milliseconds(25)) }
+            for _ in 0..<1_200 where scan.sheet?.isCut != isCut { try await Task.sleep(for: .milliseconds(25)) }
             XCTAssertTrue(scan.isReading)
             XCTAssertEqual(scan.sheet?.isCut, isCut)
             scan.cancel()

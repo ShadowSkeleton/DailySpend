@@ -69,6 +69,7 @@ final class HomePagesTests: XCTestCase {
     }
 
     private final class Log {
+        nonisolated deinit { }
         var redraws = 0
         var category = ""
         var date = Date.distantPast
