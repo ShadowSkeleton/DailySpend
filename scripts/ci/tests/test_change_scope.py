@@ -143,8 +143,8 @@ class WorkflowTests(unittest.TestCase):
     workflow = (REPOSITORY / ".github/workflows/ci.yml").read_text()
 
     def test_only_a_clear_no_leaves_out_the_mac(self):
-        self.assertIn("runs-on: ${{ needs.scope.outputs.app == 'false' && 'ubuntu-24.04' || 'macos-26' }}", self.workflow)
-        self.assertIn("if: needs.scope.outputs.app != 'false'", self.workflow)
+        self.assertIn("if: ${{ !cancelled() && needs.repository.result == 'success' && needs.scope.outputs.app != 'false' && ", self.workflow)
+        self.assertEqual(self.workflow.count("runs-on: macos-26\n"), 1)
         self.assertNotIn("app == 'true'", self.workflow)
 
     def test_required_check_names_stay(self):
