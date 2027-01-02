@@ -84,9 +84,10 @@ flowchart LR
     C -- Yes --> D["Items, tax, tip, total<br/>Apple's on-device model"]
     C -- No --> E["The total"]
     D --> F["Checked against the<br/>printed amounts"]
-    E --> G["You review it"]
+    E --> G["You review it,<br/>then save"]
     F --> G
-    G --> H["Saved"]
+    G ~~~ room[" "]
+    style room fill:none,stroke:none
 ```
 
 <table>
