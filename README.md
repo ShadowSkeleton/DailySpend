@@ -77,18 +77,12 @@ Coming from 2.0 or 1.0, install it over the app you have; your expenses, limits,
 
 ## How it reads a receipt
 
-```mermaid
-flowchart LR
-    A["Camera or photo"] --> B["Text is recognized<br/>Vision"]
-    B --> C{"Apple Intelligence<br/>on this device?"}
-    C -- Yes --> D["Items, tax, tip, total<br/>Apple's on-device model"]
-    C -- No --> E["The total"]
-    D --> F["Checked against the<br/>printed amounts"]
-    E --> G["You review it,<br/>then save"]
-    F --> G
-    G ~~~ room[" "]
-    style room fill:none,stroke:none
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/how-it-reads-dark.svg">
+  <img src="docs/images/readme/how-it-reads-light.svg" alt="Your receipt, from the camera or a photo, becomes text. With Apple Intelligence, the on-device model finds the items, tax, tip, and total, which are checked against the print. On every other device, the total is read from the text. You review it, then save." width="100%">
+</picture>
+
+<br>
 
 <table>
   <tr>
