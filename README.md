@@ -1,90 +1,116 @@
 <div align="center">
 
-<img src="DailySpend/Assets.xcassets/AppIcon.appiconset/logo.png" alt="DailySpend app icon" width="112">
+<img src="docs/images/readme/icon.png" alt="DailySpend app icon" width="120">
 
 # DailySpend
 
-**Snap it. Say it. Split it. See it.**
+**An expense tracker and bill splitter for iPhone, iPhone Duo, and iPad.**<br>
+Free and private. Receipts are read on your device.
 
-An expense tracker and bill splitter for iPhone, iPhone Duo, and iPad that does the typing for you, entirely on your device.
+<a href="https://apps.apple.com/us/app/dailyspend-spend-split/id6756170183"><picture><source media="(prefers-color-scheme: dark)" srcset="https://tools.applemediaservices.com/api/badges/download-on-the-app-store/white/en-us?size=250x83"><img src="https://tools.applemediaservices.com/api/badges/download-on-the-app-store/black/en-us?size=250x83" alt="Download on the App Store" width="162" height="54"></picture></a>
 
-[![Download on the App Store](https://img.shields.io/badge/App_Store-Download-0D96F6?style=for-the-badge&logo=apple&logoColor=white)](https://apps.apple.com/us/app/dailyspend-spend-split/id6756170183)
-&nbsp;
-[![CI](https://github.com/ShadowSkeleton/DailySpend/actions/workflows/ci.yml/badge.svg)](https://github.com/ShadowSkeleton/DailySpend/actions/workflows/ci.yml)
-![iOS 17+](https://img.shields.io/badge/iOS-17%2B-black?logo=apple)
-![Swift](https://img.shields.io/badge/Swift-SwiftUI%20%2B%20SwiftData-F05138?logo=swift&logoColor=white)
-![No tracking](https://img.shields.io/badge/privacy-no%20account%20·%20no%20ads%20·%20no%20tracking-2BB5A3)
+[![Version on the App Store](https://img.shields.io/itunes/v/6756170183?style=for-the-badge&label=App%20Store&logo=appstore&logoColor=white&color=00B8A5&labelColor=1F2A30)](https://apps.apple.com/us/app/dailyspend-spend-split/id6756170183)
+[![Tests on main](https://img.shields.io/github/actions/workflow/status/ShadowSkeleton/DailySpend/ci.yml?style=for-the-badge&branch=main&label=Tests&logo=githubactions&logoColor=white&labelColor=1F2A30)](https://github.com/ShadowSkeleton/DailySpend/actions/workflows/ci.yml)
+[![iOS and iPadOS 17 or later](https://img.shields.io/badge/iOS%20%C2%B7%20iPadOS-17%2B-00B8A5?style=for-the-badge&logo=apple&logoColor=white&labelColor=1F2A30)](#build-and-run)
+<br>
+[![Built with SwiftUI](https://img.shields.io/badge/Swift-SwiftUI-F05138?style=for-the-badge&logo=swift&logoColor=white&labelColor=1F2A30)](#build-and-run)
+[![Third-party code: none](https://img.shields.io/badge/Third--party%20code-none-00B8A5?style=for-the-badge&labelColor=1F2A30)](#private-by-design)
+[![Ads and tracking: none](https://img.shields.io/badge/Ads%20%C2%B7%20tracking-none-00B8A5?style=for-the-badge&labelColor=1F2A30)](#private-by-design)
 
-<img src="docs/images/readme/header.jpg" alt="DailySpend: scan receipts, split by item, log in plain words, see your month" width="100%">
+[What it does](#what-it-does) · [New in 2.1](#new-in-21) · [How it reads a receipt](#how-it-reads-a-receipt) · [Privacy](#private-by-design) · [Build](#build-and-run) · [Tests](#tests) · [Website](https://jingruifeng.dev/DailySpend/)
+
+<br>
+
+<img src="docs/images/readme/hero.png" alt="Snap it. Say it. Split it. See it. DailySpend on an open iPhone Duo, between a scanned receipt and a split bill on two iPhones" width="100%">
 
 </div>
 
-## New in 2.1: made for iPhone Duo
-
-Two pages, each its own, always in step: pick a category here, see your spending there. Not a bigger iPhone. Not a smaller iPad.
+## What it does
 
 <table>
   <tr>
-    <td align="center" width="50%"><img src="docs/images/readme/duo-01-two-pages.jpg" alt="DailySpend on an open iPhone Duo: categories on the left page, the expenses of the chosen one on the right" width="400"></td>
-    <td align="center" width="50%"><img src="docs/images/readme/duo-02-on-the-table.jpg" alt="Split Bill on an iPhone Duo standing on a table: each person's amount on the upper half, the controls on the lower" width="400"></td>
+    <td align="center" valign="top" width="33%"><img src="docs/images/readme/phone-01-scan-receipt.png" alt="Scanning a receipt fills in a new expense" width="210"><br><b>Snap a receipt</b><br><sub>Store, date, items, tax, tip, and total fill themselves in. You check, then save.</sub></td>
+    <td align="center" valign="top" width="33%"><img src="docs/images/readme/phone-02-split-by-item.png" alt="Splitting a receipt by item" width="210"><br><b>Split by item</b><br><sub>Tap who shared each dish. Tax and tip are divided to the cent.</sub></td>
+    <td align="center" valign="top" width="33%"><img src="docs/images/readme/phone-03-quick-add.png" alt="Quick Add fills an expense from a sentence" width="210"><br><b>Say it in plain words</b><br><sub>"Lunch with Alex 25" or "昨天打车 23 块" becomes a ready-to-save expense.</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/images/readme/duo-03-insights.jpg" alt="Insights on an open iPhone Duo: the trend on the left page, the breakdown on the right" width="400"></td>
-    <td align="center"><img src="docs/images/readme/duo-04-closed.jpg" alt="New Expense on the closed iPhone Duo, with the amount still there" width="400"></td>
+    <td align="center" valign="top"><img src="docs/images/readme/phone-04-insights.png" alt="Insights compares this month with last month" width="210"><br><b>See your month</b><br><sub>This month against the same days last month, in one sentence.</sub></td>
+    <td align="center" valign="top"><img src="docs/images/readme/phone-05-budget.png" alt="Budgets and category limits" width="210"><br><b>Budgets you can see</b><br><sub>Monthly and category limits with gentle reminders.</sub></td>
+    <td align="center" valign="top"><img src="docs/images/readme/phone-08-split-shares.png" alt="Each person's share of a split bill" width="210"><br><b>Everyone's share, to the cent</b><br><sub>Each person's total with tax and tip, ready to send as a receipt.</sub></td>
   </tr>
 </table>
 
-**On every iPhone and iPad**, 2.1 also brings:
+And around the app:
+
+- **Siri, Shortcuts, and Controls.** Log an expense, scan a receipt, or ask what you've spent. Controls work in Control Center, on the Lock Screen, and with the Action button.
+- **Widgets.** Quick Add opens a new expense. Two dashboard sizes show your spending and budget.
+- **Repeating expenses.** Daily, weekly, monthly, or yearly.
+- **Your data, in your hands.** Encrypted backups, and CSV for a spreadsheet.
+- **English and 简体中文**, throughout.
+
+DailySpend works out who owes what. It never moves money or connects to a bank.
+
+## New in 2.1
+
+**Made for iPhone Duo.** Two pages, each its own, always in step: pick a category here, see your spending there. Not a bigger iPhone. Not a smaller iPad.
+
+<table>
+  <tr>
+    <td align="center" valign="top" width="50%"><img src="docs/images/readme/duo-01-two-pages.jpg" alt="DailySpend on an open iPhone Duo: categories on the left page, the expenses of the chosen one on the right" width="400"></td>
+    <td align="center" valign="top" width="50%"><img src="docs/images/readme/duo-02-on-the-table.jpg" alt="Split Bill on an iPhone Duo standing on a table: each person's amount on the upper half, the controls on the lower" width="400"></td>
+  </tr>
+  <tr>
+    <td align="center" valign="top"><img src="docs/images/readme/duo-03-insights.jpg" alt="Insights on an open iPhone Duo: the trend on the left page, the breakdown on the right" width="400"></td>
+    <td align="center" valign="top"><img src="docs/images/readme/duo-04-closed.jpg" alt="New Expense on the closed iPhone Duo, with the amount still there" width="400"></td>
+  </tr>
+</table>
+
+**On every iPhone and iPad:**
 
 - **Receipts read with more care.** Add-ons stay with their dish, two of a dish are two, and a receipt paid in cash records the amount due.
+- **You see it being read.** The items are found, the total is outlined, and every line is ticked off.
+- **Save Image.** Keep a split receipt in Photos. iOS lets DailySpend add it, not see your library.
 - **Repeating expenses you can move.** Changing the date changes what comes next. What is already there stays.
 - **Backups you can rely on.** Every new backup is checked before the app says it is saved.
-- **A rare freeze is gone**, and the amount you type is the amount that gets saved.
 
-Coming from 2.0 or 1.0, install it over the app you have; your expenses, limits, and backups stay as they are. Every change is in the [changelog](CHANGELOG.md), and the [App Store](https://apps.apple.com/us/app/dailyspend-spend-split/id6756170183) shows the version that is out now.
+Coming from 2.0 or 1.0, install it over the app you have; your expenses, limits, and backups stay as they are. Every change is in the [changelog](CHANGELOG.md). The badge at the top shows the version that is on the App Store now.
 
-## New to DailySpend?
+## How it reads a receipt
 
-Version 2.0 made DailySpend what it is today, and all of it is still here:
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/how-it-reads-dark.svg">
+  <img src="docs/images/readme/how-it-reads-light.svg" alt="Your receipt, from the camera or a photo, becomes text. With Apple Intelligence, the on-device model finds the items, tax, tip, and total, which are checked against the print. On every other device, the total is read from the text. You review it, then save." width="100%">
+</picture>
+
+<br>
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src="docs/images/readme/01-scan-receipt.jpg" alt="Scanning a receipt fills in a new expense" width="230"><br><b>Snap a receipt</b><br><sub>Store, date, items, tax, tip, and total, read on the device. You check, then save.</sub></td>
-    <td align="center" width="33%"><img src="docs/images/readme/02-split-by-item.jpg" alt="Splitting a receipt by item" width="230"><br><b>Split by item</b><br><sub>Tap who shared each dish. Tax and tip are divided to the cent.</sub></td>
-    <td align="center" width="33%"><img src="docs/images/readme/03-quick-add.jpg" alt="Quick Add fills an expense from a sentence" width="230"><br><b>Say it in plain words</b><br><sub>"Lunch with Alex 25" or "昨天打车 23 块" becomes a ready-to-save expense.</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/images/readme/04-insights.jpg" alt="Insights compares this month with last month" width="230"><br><b>See your month</b><br><sub>This month against the same days last month, in one sentence.</sub></td>
-    <td align="center"><img src="docs/images/readme/05-budget.jpg" alt="Budgets and category limits" width="230"><br><b>Budgets you can see</b><br><sub>Monthly and category limits with gentle reminders.</sub></td>
-    <td align="center"><img src="docs/images/readme/08-split-shares.jpg" alt="Each person's share of a split bill" width="230"><br><b>Everyone's share, to the cent</b><br><sub>Each person's total with tax and tip, ready to send as a receipt.</sub></td>
+    <td align="center" valign="top" width="50%"><img src="docs/images/readme/duo-05-finding-items.png" alt="Reading a sample receipt on an open iPhone Duo: a magnifying glass goes along the dishes" width="400"><br><sub>Finding the items</sub></td>
+    <td align="center" valign="top" width="50%"><img src="docs/images/readme/duo-06-the-total.png" alt="The same receipt with its total outlined" width="400"><br><sub>Spotting the total</sub></td>
   </tr>
 </table>
 
-Plus **Siri, Shortcuts, and Controls**: log an expense, scan a receipt, or ask what you've spent. Controls work in Control Center, on the Lock Screen, and with the Action button.
+Every scan fills in a form, and nothing is saved until you save it. Items need Apple Intelligence (iOS 26 or later on a supported device); everywhere else DailySpend reads the total. On an open iPhone Duo you can also drop in a picture or PDF from another app.
 
-## Features
+## Private by design
 
-**Track spending.** Add, edit, and categorize expenses with dates, notes, and daily, weekly, monthly, or yearly repeats. Charts, category breakdowns, and activity history. Overall and per-category budgets with optional reminders.
+| Topic | In DailySpend |
+|:---|:---|
+| **Account** | None. Open the app and start. |
+| **Ads, analytics, tracking** | None. No subscriptions or in-app purchases either. |
+| **Third-party code** | None. The app is built only with Apple's frameworks. |
+| **Our servers** | We have none. Expenses are on your device and, when iCloud is on for the app, in your own private iCloud. |
+| **Scanned receipts** | The picture is never saved or sent anywhere. The store and items stay in the expense's note, if you keep them. |
+| **Backups** | Encrypted with a passphrase that is never stored. |
+| **App Lock** | Optional, with Face ID or your passcode. |
 
-**Scan receipts.** Use the camera or a photo. With Apple Intelligence (iOS 26 or later on a supported device), Apple's on-device model organizes the receipt and DailySpend checks every amount against the printed text and totals. Where that isn't available, DailySpend reads the total. On an open iPhone Duo you can also drop in a picture or PDF from another app. Every scan fills a form to **review**; nothing is saved until you do. If something looks off, scanning the whole receipt again usually fixes it.
+Read the [privacy policy](https://jingruifeng.dev/DailySpend/privacy/), or get help on the [support page](https://jingruifeng.dev/DailySpend/support/).
 
-**Split fairly.** Divide a total evenly, or list items and tap who shared each one. Tax and percentage or fixed tips are included, and rounding cents are allocated so every share adds up to the bill. Export a per-person receipt and record your own share as an expense. DailySpend calculates who owes what; it never moves money or connects to a bank.
-
-**Widgets.** Quick Add opens a new expense. Small and medium dashboard widgets show spending and budget status.
-
-**Privacy.** No sign-up, ads, subscriptions, in-app purchases, analytics, or tracking. Expenses stay on the device, with private iCloud sync if you turn it on. Optional App Lock with Face ID or passcode. Passphrase-encrypted backups (CryptoKit); the passphrase is never stored. Receipt images are never saved or sent anywhere; the store and items you keep in an expense's note stay with that expense.
-
-Read the [privacy policy](https://jingruifeng.dev/DailySpend/privacy/) and the [support page](https://jingruifeng.dev/DailySpend/support/).
-
-> **Good to know:** iCloud sync isn't a backup history, because deletions sync too. CSV exports are readable spreadsheets, not encrypted backups.
+> [!NOTE]
+> iCloud sync isn't a backup history, because deletions sync too. CSV files can be read by anyone who has them; only backups are encrypted.
 
 ## Build and run
-
-| | |
-|---|---|
-| Deployment target | iOS / iPadOS 17.0 |
-| Toolchain | Xcode 27.3. CI uses Xcode 26.6, which builds the app without the iPhone Duo layouts. |
-| Frameworks | SwiftUI, SwiftData, CloudKit, Swift Charts, Vision, VisionKit, Foundation Models (on-device, iOS 26+), App Intents, WidgetKit, LocalAuthentication, CryptoKit |
 
 ```bash
 git clone https://github.com/ShadowSkeleton/DailySpend.git
@@ -92,7 +118,15 @@ cd DailySpend
 open DailySpend.xcodeproj
 ```
 
-Select the shared **DailySpend** scheme and a simulator, then run. Apple Intelligence features turn on only where the device supports them; everything else works back to iOS 17. For a signed device build, set your own development team.
+Select the shared **DailySpend** scheme and a simulator, then run. There are no packages to fetch. For a signed device build, set your own development team.
+
+| Part | Details |
+|:---|:---|
+| **Runs on** | iOS and iPadOS 17 or later. Apple Intelligence features turn on only where the device supports them. |
+| **Xcode** | 27.3. CI uses 26.6, which builds the app without the iPhone Duo layouts. |
+| **Interface** | SwiftUI, Swift Charts, WidgetKit, App Intents |
+| **Data** | SwiftData, CloudKit, CryptoKit, LocalAuthentication |
+| **Reading receipts** | Vision, VisionKit, Foundation Models (on the device, iOS 26 or later) |
 
 <details>
 <summary><b>App identity (don't rename)</b></summary>
@@ -112,7 +146,15 @@ A fork needs its own registered identifiers and signing; it can't use this app's
 
 ## Tests
 
-Every pull request that touches the app runs the full **Debug** and **Release** suites on GitHub's iPhone 17e simulator, with synthetic data, signing disabled, and no secrets. A change to text or website files only leaves the app out: the same two checks then only look at the repository itself. In Xcode, press **Command-U** for the Debug suite.
+| Check | What it covers |
+|:---|:---|
+| **Unit tests** | More than 360: exact cents, receipt reading and its checks, backup encryption, migration, widget data |
+| **Screen tests** | More than 70: the main screens on iPhone, and on iPhone Duo open, closed, and standing |
+| **Every pull request** | Debug and Release on GitHub's Macs, with invented data, signing disabled, and no secrets. A change to text alone doesn't start them. |
+| **Before every release** | Updates from older versions, older systems, and a [quality and data safety report](docs/releases/) that also says what failed or wasn't tested |
+| **By hand, on a device** | Camera, Face ID, notifications, iCloud sync, and updating a real installation |
+
+In Xcode, press **Command-U** for the Debug suite.
 
 <details>
 <summary><b>Run the same tests as CI</b></summary>
@@ -126,12 +168,10 @@ Give your own Xcode version and an installed iOS version. The script needs Pytho
 
 </details>
 
-Automated checks cover exact-cent splits, receipt reading and its checks, backup encryption and validation, data migration, widget snapshots, and the main screens. Camera, Face ID, notifications, signed iCloud sync, and upgrading a real installation are checked on devices before each release; see [`docs/releases/`](docs/releases/).
-
 ## Project guide
 
 | Path | Purpose |
-|---|---|
+|:---|:---|
 | `DailySpend/Expense.swift`, `Money.swift`, `MoneyStoreMigration.swift` | Expense model, exact-cent arithmetic, migration |
 | `DailySpend/HomeViews.swift`, `TransactionViews.swift` | Dashboard and entry/edit flows |
 | `DailySpend/ReceiptDraft.swift` | Receipt values and the checks applied to model output |
@@ -148,7 +188,7 @@ Contributing: follow the [development workflow](docs/DEVELOPMENT_WORKFLOW.md) an
 <details>
 <summary><b>Release and testing docs</b></summary>
 
-- 2.1: [App Store Connect texts and steps](docs/marketing/V2_1_APP_STORE_CONNECT.md), [quality report](docs/releases/2.1-20-QUALITY.md), and [data safety report](docs/releases/2.1-20-DATA_SAFETY.md)
+- 2.1: [App Store Connect texts and steps](docs/marketing/V2_1_APP_STORE_CONNECT.md), [quality report](docs/releases/2.1-21-QUALITY.md), and [data safety report](docs/releases/2.1-21-DATA_SAFETY.md)
 - [2.0 build, TestFlight, and App Store guide](docs/RELEASE_GUIDE_2.0.md); the steps in Xcode are the same for later versions
 - [All release reports](docs/releases/) (quality and data safety, per build)
 - [TestFlight notes](docs/TESTFLIGHT_NOTES.md) and [tester data workflow](docs/TESTER_DATA_WORKFLOW.md)
@@ -162,5 +202,9 @@ Contributing: follow the [development workflow](docs/DEVELOPMENT_WORKFLOW.md) an
 ---
 
 <div align="center">
-<sub>Made by <b>Jackson Feng</b> · Support: jacksonfeng0130@yahoo.com</sub>
+
+<sub>Made by <b>Jackson Feng</b> · [Website](https://jingruifeng.dev/DailySpend/) · [Privacy](https://jingruifeng.dev/DailySpend/privacy/) · [Support](https://jingruifeng.dev/DailySpend/support/) · jacksonfeng0130@yahoo.com</sub>
+
+<sub>Apple, the Apple logo, App Store, iPhone, iPad, and Siri are trademarks of Apple Inc.</sub>
+
 </div>
