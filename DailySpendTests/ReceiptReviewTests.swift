@@ -115,7 +115,7 @@ final class ReceiptReviewTests: XCTestCase {
     }
 
     private func blankImage(width: Int, height: Int, onRelease: (() -> Void)? = nil) throws -> CGImage {
-        final class Box { let action: (() -> Void)?; init(_ action: (() -> Void)?) { self.action = action } }
+        final class Box { let action: (() -> Void)?; init(_ action: (() -> Void)?) { self.action = action }; nonisolated deinit { } }
         let bytes = UnsafeMutableRawPointer.allocate(byteCount: width * height, alignment: 1)
         bytes.initializeMemory(as: UInt8.self, repeating: 255, count: width * height)
         let provider = try XCTUnwrap(CGDataProvider(dataInfo: Unmanaged.passRetained(Box(onRelease)).toOpaque(), data: bytes, size: width * height) { info, data, _ in
@@ -154,7 +154,7 @@ final class ReceiptReviewTests: XCTestCase {
             XCTAssertEqual(place.frame.midX, 500 + 500 * sin(angle), accuracy: 6)
             XCTAssertEqual(place.frame.midY, 1_000 + 500 * cos(angle), accuracy: 6)
             XCTAssertEqual(place.frame.height, 40, accuracy: 4, "As high as its text, not as its leaning bounds")
-            XCTAssertEqual(place.angle, -angle)
+            XCTAssertEqual(place.angle, -angle, accuracy: 0.001)
         }
         let sideways = try page([row("Total", "12.90", y: 800)], orientation: .right)
         XCTAssertEqual(sideways.page.uprightSize, Self.size)
@@ -194,11 +194,11 @@ final class ReceiptReviewTests: XCTestCase {
         for ending in [ExpenseFormLink.close, ExpenseFormLink.dismissReceipt] {
             let freed = expectation(description: "The photo is gone")
             let scanner = ReceiptScanController(reader: Reader(draft: reading(total: 1_290)), showsPhoto: true), form = ExpenseFormLink()
-            scanner.onDraft = { [unowned scanner] draft in form.show(draft, photo: scanner.photo) }
+            scanner.onDraft = { [unowned scanner] draft in form.show(draft, sheet: scanner.sheet) }
             try scan(scanner, freed: freed)
             XCTAssertEqual(scanner.photo.count, 1, "Shown while it is read")
             await waitUntil("The form has it") { form.receipt != nil }
-            XCTAssertEqual(form.receipt?.photo.count, 1)
+            XCTAssertNotNil(form.receipt?.sheet)
             XCTAssertTrue(scanner.photo.isEmpty)
             ending(form)()
             XCTAssertNil(form.receipt)

@@ -19,9 +19,17 @@ See [Definition of Done](DEFINITION_OF_DONE.md), [pre-upload test plan](PRE_UPLO
 
 ## CI behavior and cost boundary
 
-`.github/workflows/ci.yml` runs on PRs targeting `main`, pushes to `main`, and manual dispatch. There are no path filters that could leave a required PR check pending. New runs cancel older runs for the same PR/ref. Each Debug/Release job has a 40-minute limit.
+`.github/workflows/ci.yml` runs on PRs targeting `main`, pushes to `main`, and manual dispatch. There are no path filters that could leave a required PR check pending. New runs cancel older runs for the same PR/ref. Each job on a Mac has a 40-minute limit.
 
-GitHub's hosted Macs are scarce, and a job that finds none within 15 minutes is cancelled. A change to text or website files only can't alter the app, so it doesn't use one: the first job, "What changed", runs `scripts/ci/change_scope.py`, and both required checks then run on Linux with the repository checks alone and say that the app was not tested. The script names the few places that count as text (`docs/` without `docs/test-receipts/`, `README.md`, `CHANGELOG.md`, the agent instructions, and the issue and pull request templates). Any other file, and any doubt, runs the full tests on a Mac. A manual run always does. Such a green check is no evidence about the app.
+| Job | Where | What |
+|---|---|---|
+| What changed, Repository checks | Linux, seconds | Whether the app needs its tests; credentials and private files; agent configuration; the CI scripts' own tests. No Mac is used before these pass |
+| Debug and Release, part 1 and 2 of 2 | Four Macs, side by side | Each builds the app itself and runs half of its configuration's tests |
+| Simulator tests (Debug), Simulator tests (Release) | Linux, seconds | The two checks `main` requires. Green only when every job above did its part (`scripts/ci/all_passed.py`), because GitHub counts a skipped check as passed |
+
+Part 1 runs what `FIRST_PART` in `scripts/ci/run_tests.py` names, and part 2 everything else. So a new test always runs, in part 2, without being listed anywhere. Each run prints its slowest tests; move some to part 1 when part 2 gets much slower.
+
+GitHub's hosted Macs are scarce, and a job that finds none within 15 minutes is cancelled. A change to text or website files only can't alter the app, so it doesn't use one: the first job, "What changed", runs `scripts/ci/change_scope.py`, and both required checks then pass with the repository checks alone and say that the app was not tested. The script names the few places that count as text (`docs/` without `docs/test-receipts/`, `README.md`, `CHANGELOG.md`, the agent instructions, and the issue and pull request templates). Any other file, and any doubt, runs the full tests on a Mac. A manual run always does. Such a green check is no evidence about the app.
 
 The baseline is the standard `macos-26` runner with Xcode 26.6 and the newest installed available iOS 26 simulator runtime. The script rejects unexpected Xcode versions and records exact Xcode/build/runtime versions. Hosted images can change; this is an explicit Xcode selection, not a frozen image. Future toolchain changes require a reviewed workflow change.
 

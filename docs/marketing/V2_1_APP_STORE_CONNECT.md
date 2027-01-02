@@ -2,21 +2,21 @@
 
 One sheet, in the order of the pages. Copy what is in the boxes. The thinking
 behind the texts is in [V2_1_MARKETING.md](V2_1_MARKETING.md); each click is in
-[RELEASE_GUIDE_2.0.md](../RELEASE_GUIDE_2.0.md), with 2.1 (20) for 2.0 (16).
+[RELEASE_GUIDE_2.0.md](../RELEASE_GUIDE_2.0.md), with 2.1 (21) for 2.0 (16).
 
 ## 1. Upload
 
-- Xcode 27.3, `main` after the last pull request, version **2.1**, build **20**.
+- Xcode 27.3, `main` after the last pull request, version **2.1**, build **21**.
 - **Any iOS Device (arm64)** → Product → Archive → Distribute App → App Store
   Connect. Not "TestFlight Internal Only": that build could never go public.
 - **Missing Compliance?** Answer as for 2.0. The encryption is the same: Apple's
   own CryptoKit, for backups only.
 - Release the tested build itself. If testing leads to a change, that becomes
-  build 21, and testers get it before the App Store does.
+  build 22, and testers get it before the App Store does.
 
 ## 2. TestFlight
 
-**What to Test**: the text for 2.1 (20) in [TESTFLIGHT_NOTES.md](../TESTFLIGHT_NOTES.md).
+**What to Test**: the text for 2.1 (21) in [TESTFLIGHT_NOTES.md](../TESTFLIGHT_NOTES.md).
 
 **Beta App Description**
 

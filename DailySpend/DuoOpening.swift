@@ -121,6 +121,8 @@ extension DuoOpening {
 @MainActor
 @Observable
 final class DuoOpeningMotion {
+    nonisolated deinit { }
+
     private(set) var progress = 1.0
     /// Until everything has been still for a moment.
     private(set) var isPlaying = false
@@ -196,6 +198,7 @@ final class DuoOpeningMotion {
 /// Calls once for every frame of the screen, with the time since the last.
 @MainActor
 private final class DisplayClock: NSObject {
+    nonisolated deinit { }
     private var link: CADisplayLink?
     private let onFrame: (TimeInterval) -> Void
 

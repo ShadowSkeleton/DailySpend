@@ -945,7 +945,7 @@ struct InAppPrivacyPolicyView: View {
     var body: some View {
         List {
             Section {
-                Text(L10n.isZh ? "2026 年 12 月 24 日起生效" : "Effective December 24, 2026")
+                Text(L10n.isZh ? "2027 年 1 月 1 日起生效" : "Effective January 1, 2027")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text(L10n.isZh
@@ -985,8 +985,8 @@ struct InAppPrivacyPolicyView: View {
                      ? "您可随时删除支出和分类预算。如果使用 iCloud，删除操作会在 iCloud 可用时同步。删除 DailySpend 会移除该设备上的本地数据，但不会删除您 iCloud 中的数据；如需一并删除，请前往“设置”，轻点您的姓名，再依次轻点“iCloud”和“储存空间”，选择 DailySpend 并删除其数据，您其他设备上的数据也可能随之移除。"
                      : "You can delete expenses and category budgets at any time. If you use iCloud, deletions sync when iCloud is available. Deleting DailySpend removes its local data from that device, but not what is in your iCloud. To delete that as well, open Settings, tap your name, then iCloud, then Storage, choose DailySpend, and delete its data. This can also remove it from your other devices.")
                 Text(L10n.isZh
-                     ? "相机和通知权限均为可选，可在 iOS “设置”中更改。DailySpend 不提供用户账户，也不会在开发者服务器上保存您的支出历史。如果使用 Siri 或快捷指令，请求由 Apple 按照其隐私政策处理。"
-                     : "Camera and notification access are optional and can be changed in iOS Settings. DailySpend doesn’t operate user accounts or keep a developer-hosted copy of your expense history. If you use Siri or Shortcuts, Apple handles the request under its own privacy policy.")
+                     ? "相机和通知权限均为可选，可在 iOS “设置”中更改。只有当您选择“存储图像”保存分账收据时，DailySpend 才会请求添加到“照片”；它看不到您的照片。DailySpend 不提供用户账户，也不会在开发者服务器上保存您的支出历史。如果使用 Siri 或快捷指令，请求由 Apple 按照其隐私政策处理。"
+                     : "Camera and notification access are optional and can be changed in iOS Settings. DailySpend asks to add to Photos only when you choose Save Image for a split receipt, and it can’t see your photos. DailySpend doesn’t operate user accounts or keep a developer-hosted copy of your expense history. If you use Siri or Shortcuts, Apple handles the request under its own privacy policy.")
             }
 
             if let privacyContactURL {

@@ -599,6 +599,7 @@ nonisolated struct QuickEntryCategoryReader {
 /// arrives sooner. Each entry gets its own fresh session.
 @MainActor
 final class QuickEntryCategoryHelper {
+    nonisolated deinit { }
     private var prepared: AnyObject?
 
     static var isAvailable: Bool {

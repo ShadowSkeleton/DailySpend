@@ -574,7 +574,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = DailySpend/DailySpend.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 20;
+				CURRENT_PROJECT_VERSION = 21;
 				DEVELOPMENT_TEAM = X7DADA8TN8;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -582,6 +582,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = DailySpend;
 				INFOPLIST_KEY_NSCameraUsageDescription = "DailySpend uses the camera to scan a receipt and suggest its total. Receipt images are processed on your device.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "DailySpend can use Face ID to protect your financial records when you turn on App Lock.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "DailySpend adds a split receipt to Photos when you choose Save Image. It can't see your photos.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -611,7 +612,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = DailySpend/DailySpend.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 20;
+				CURRENT_PROJECT_VERSION = 21;
 				DEVELOPMENT_TEAM = X7DADA8TN8;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -619,6 +620,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = DailySpend;
 				INFOPLIST_KEY_NSCameraUsageDescription = "DailySpend uses the camera to scan a receipt and suggest its total. Receipt images are processed on your device.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "DailySpend can use Face ID to protect your financial records when you turn on App Lock.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "DailySpend adds a split receipt to Photos when you choose Save Image. It can't see your photos.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -648,7 +650,7 @@
 				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
 				CODE_SIGN_ENTITLEMENTS = DailySpendWidgetExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 20;
+				CURRENT_PROJECT_VERSION = 21;
 				DEVELOPMENT_TEAM = X7DADA8TN8;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DailySpendWidget/Info.plist;
@@ -679,7 +681,7 @@
 				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
 				CODE_SIGN_ENTITLEMENTS = DailySpendWidgetExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 20;
+				CURRENT_PROJECT_VERSION = 21;
 				DEVELOPMENT_TEAM = X7DADA8TN8;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DailySpendWidget/Info.plist;

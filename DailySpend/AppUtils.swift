@@ -380,6 +380,7 @@ nonisolated struct L10n {
 
 // MARK: - Notification Manager
 class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
+    nonisolated deinit { }
     static let shared = NotificationManager()
     override init() { super.init(); UNUserNotificationCenter.current().delegate = self }
     func requestPermission() { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { _, _ in } }

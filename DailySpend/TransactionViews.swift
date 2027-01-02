@@ -168,7 +168,7 @@ struct AddExpenseView: View {
                 hasAppeared = true
                 form?.follow(scanner)
                 scanner.onDraft = { draft in
-                    form?.show(draft, photo: scanner.photo)
+                    form?.show(draft, sheet: scanner.sheet)
                     apply(draft)
                 }
                 if let initialAmount = prefilledAmount, amount == nil { amount = initialAmount }

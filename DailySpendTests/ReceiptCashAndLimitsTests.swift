@@ -353,7 +353,8 @@ final class ReceiptCashAndLimitsTests: XCTestCase {
             "19-cafe-exact-cash": 8.44, "20-noodles-add-ons": 58.87, "21-burgers-two-of-a-dish": 46.31,
             "22-boba-toppings": 21.45, "23-barbecue-quantity-column": 152.08, "24-diner-quantity-after-name": 77.33,
             "25-chinese-add-ons": 67, "26-chinese-takeout-fees": 81, "27-chinese-tea-whole-yuan": 57,
-            "28-chinese-pharmacy-name-above": 56.30, "29-grocery-price-below": 24.42, "30-chinese-member-discount": 190.80
+            "28-chinese-pharmacy-name-above": 56.30, "29-grocery-price-below": 24.42, "30-chinese-member-discount": 190.80,
+            "31-wrapped-names-per-serving": 201.43
         ]
         for name in expected.keys.sorted() + ["12-not-a-receipt"] {
             let lines = try await ReceiptReader.recognizeText(in: [try testReceipt(name)])

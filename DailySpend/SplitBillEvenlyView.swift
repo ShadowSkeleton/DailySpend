@@ -7,6 +7,8 @@ struct SplitBillEvenlyView: View {
     var onFinish: (() -> Void)?
     var onUpdateReceiptData: ((ReceiptData) -> Void)?
     var onRequestShare: (() -> Void)?
+    /// While a receipt is read.
+    var onReading: ((Bool) -> Void)?
     var onRecord: ((SplitRecord) -> Void)?
     var isPreparingShare = false
     /// What the tab keeps free at the top of the first of two pages.
@@ -183,7 +185,8 @@ struct SplitBillEvenlyView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .receiptScanning(scanner, themeColor: themeColor, progress: .secondPage)
+        .receiptScanning(scanner, themeColor: themeColor, progress: .firstPage)
+        .onChange(of: scanner.isReading) { _, isReading in onReading?(isReading) }
         .receiptDropTarget(scanner, themeColor: themeColor, isEnabled: !isPreparingShare)
         .onChange(of: resetTrigger) { _, shouldReset in
             if shouldReset {
@@ -502,7 +505,8 @@ struct SplitBillEvenlyView: View {
             scanner.errorMessage = ReceiptReadingError.nothingFound.errorDescription
             return
         }
-        withAnimation {
+        // Two pages take it in under the receipt, and come back finished.
+        withAnimation(scanner.isReading && posture != .compact ? nil : .default) {
             // Format with the person's own decimal separator, also one chosen in
             // Settings, so the parser reads the cents back exactly.
             totalAmountText = NumberField.text(for: bill.amount, minimumFractionDigits: 2, isGrouped: false)

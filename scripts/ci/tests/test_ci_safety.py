@@ -26,6 +26,14 @@ safety = load_helper("check_repository_safety")
 runner = load_helper("run_tests")
 
 
+def built(command):
+    """What a successful build leaves behind."""
+    products = Path(command[command.index("-derivedDataPath") + 1]) / "Build/Products"
+    products.mkdir(parents=True)
+    (products / "Synthetic.xctestrun").write_text("")
+    return subprocess.CompletedProcess(command, 0)
+
+
 class RepositorySafetyTests(unittest.TestCase):
     def test_ordinary_source_is_allowed(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -109,6 +117,25 @@ class SimulatorRunnerTests(unittest.TestCase):
         for test in runner.DEBUG_ONLY_UI_TESTS:
             self.assertIn(f"func {test}()", names)
 
+    def test_two_parts_are_all_tests(self):
+        names = (Path(runner.__file__).resolve().parents[2] / "DailySpendUITests/DailySpendUITests.swift").read_text()
+        for test in runner.FIRST_PART[1:]:
+            self.assertIn(f"func {test.split('/')[-1]}()", names)
+        for configuration in ("Debug", "Release"):
+            with self.subTest(configuration=configuration):
+                without = runner.left_out(configuration, "iPhone 17e")
+                first = runner.chosen_tests(configuration, "iPhone 17e", "1")
+                second = runner.chosen_tests(configuration, "iPhone 17e", "2")
+                self.assertEqual(runner.chosen_tests(configuration, "iPhone 17e", "all"), [f"-skip-testing:{test}" for test in without])
+                # The first only names tests, the second only leaves out: those
+                # of the first, and what is always left out. So nothing else can
+                # be missing, also a test that is added later.
+                self.assertTrue(first and all(flag.startswith("-only-testing:") for flag in first))
+                self.assertTrue(all(flag.startswith("-skip-testing:") for flag in second))
+                only = {flag.split(":")[1] for flag in first}
+                self.assertEqual({flag.split(":")[1] for flag in second}, only | set(without))
+                self.assertFalse(only & set(without), "Left out, but asked for")
+
     def test_wrong_xcode_fails_before_device_creation(self):
         with patch.dict(os.environ, {"GITHUB_ACTIONS": "false"}), patch.object(runner, "output", return_value="Xcode 26.5\nBuild synthetic") as command, patch("sys.argv", self.arguments("/private/tmp/unused-ci-fixture")):
             with self.assertRaises(RuntimeError):
@@ -128,6 +155,7 @@ class SimulatorRunnerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             def execute(command, **kwargs):
                 if command[0] == "xcodebuild":
+                    self.assertEqual(command[1], "build-for-testing", "Nothing to test after a failed build")
                     self.assertIn("CODE_SIGNING_ALLOWED=NO", command)
                     return subprocess.CompletedProcess(command, 65)
                 return subprocess.CompletedProcess(command, 0)
@@ -139,16 +167,20 @@ class SimulatorRunnerTests(unittest.TestCase):
     def test_zero_tests_cannot_pass(self):
         with tempfile.TemporaryDirectory() as directory:
             def execute(command, **kwargs):
+                if command[:2] == ["xcodebuild", "build-for-testing"]:
+                    return built(command)
                 if command[0] == "xcodebuild":
                     Path(command[command.index("-resultBundlePath") + 1]).mkdir()
                 return subprocess.CompletedProcess(command, 0)
             summary = {"totalTestCount": 0, "passedTests": 0, "failedTests": 0, "skippedTests": 0}
-            with patch.dict(os.environ, {"GITHUB_ACTIONS": "false", "GITHUB_STEP_SUMMARY": ""}), patch("sys.argv", self.arguments(directory)), patch.object(runner, "output", side_effect=["Xcode 26.6\nBuild synthetic", json.dumps({"runtimes": [self.runtime]}), self.owned_uuid, json.dumps(summary)]), patch.object(runner.subprocess, "run", side_effect=execute), contextlib.redirect_stdout(io.StringIO()):
+            with patch.dict(os.environ, {"GITHUB_ACTIONS": "false", "GITHUB_STEP_SUMMARY": ""}), patch("sys.argv", self.arguments(directory)), patch.object(runner, "output", side_effect=["Xcode 26.6\nBuild synthetic", json.dumps({"runtimes": [self.runtime]}), self.owned_uuid, json.dumps(summary), json.dumps({"testNodes": []})]), patch.object(runner.subprocess, "run", side_effect=execute), contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(runner.main(), 1)
 
     def test_failures_are_named_with_a_short_reason(self):
         with tempfile.TemporaryDirectory() as directory:
             def execute(command, **kwargs):
+                if command[:2] == ["xcodebuild", "build-for-testing"]:
+                    return built(command)
                 if command[0] == "xcodebuild":
                     Path(command[command.index("-resultBundlePath") + 1]).mkdir()
                     return subprocess.CompletedProcess(command, 65)
@@ -156,7 +188,7 @@ class SimulatorRunnerTests(unittest.TestCase):
             summary = {"totalTestCount": 2, "passedTests": 1, "failedTests": 1, "skippedTests": 0,
                        "testFailures": [{"testName": "testExample()", "failureText": "Too slow\n" + "x" * 500}]}
             printed = io.StringIO()
-            with patch.dict(os.environ, {"GITHUB_ACTIONS": "false", "GITHUB_STEP_SUMMARY": ""}), patch("sys.argv", self.arguments(directory)), patch.object(runner, "output", side_effect=["Xcode 26.6\nBuild synthetic", json.dumps({"runtimes": [self.runtime]}), self.owned_uuid, json.dumps(summary)]), patch.object(runner.subprocess, "run", side_effect=execute), contextlib.redirect_stdout(printed):
+            with patch.dict(os.environ, {"GITHUB_ACTIONS": "false", "GITHUB_STEP_SUMMARY": ""}), patch("sys.argv", self.arguments(directory)), patch.object(runner, "output", side_effect=["Xcode 26.6\nBuild synthetic", json.dumps({"runtimes": [self.runtime]}), self.owned_uuid, json.dumps(summary), json.dumps({"testNodes": []})]), patch.object(runner.subprocess, "run", side_effect=execute), contextlib.redirect_stdout(printed):
                 self.assertEqual(runner.main(), 65)
             line = next(line for line in printed.getvalue().splitlines() if line.startswith("Failed: "))
             self.assertTrue(line.startswith("Failed: testExample(): Too slow xxx"))

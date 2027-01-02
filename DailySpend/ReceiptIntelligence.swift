@@ -81,6 +81,12 @@ enum ReceiptReadingError: LocalizedError, Equatable {
 
 protocol ReceiptReading: Sendable {
     func read(_ pages: [ReceiptPage]) async throws -> ReceiptDraft
+    /// The same, and says where things are printed as soon as that is known.
+    func read(_ pages: [ReceiptPage], onRecognized: @escaping @Sendable (ReceiptReadingPlaces) -> Void) async throws -> ReceiptDraft
+}
+
+extension ReceiptReading {
+    func read(_ pages: [ReceiptPage], onRecognized: @escaping @Sendable (ReceiptReadingPlaces) -> Void) async throws -> ReceiptDraft { try await read(pages) }
 }
 
 /// Stops waiting for work that takes too long. The on-device model can write
@@ -124,8 +130,11 @@ nonisolated struct ReceiptReader: ReceiptReading {
     /// The closer look before the model reads takes about a second.
     var closerLookLimit: Duration = .seconds(8)
 
-    func read(_ pages: [ReceiptPage]) async throws -> ReceiptDraft {
+    func read(_ pages: [ReceiptPage]) async throws -> ReceiptDraft { try await read(pages) { _ in } }
+
+    func read(_ pages: [ReceiptPage], onRecognized: @escaping @Sendable (ReceiptReadingPlaces) -> Void) async throws -> ReceiptDraft {
         let recognized = try await Self.recognize(pages)
+        onRecognized(ReceiptReadingPlaces(recognized))
         let lines = recognized.map(\.lines)
         guard lines.contains(where: { !ReceiptTextLayout.rows(from: $0).isEmpty }) else { throw ReceiptReadingError.noText }
 
@@ -262,7 +271,7 @@ nonisolated struct ReceiptReader: ReceiptReading {
             )
             let angle = ReceiptSkew.angle(aligning: lines, from: baselineAngle, imageSize: size)
             let straight = ReceiptSkew.straighten(lines, angle: angle, imageSize: size)
-            return RecognizedPage(page: page, lines: ReceiptTextLayout.addingCents(to: straight), angle: angle)
+            return RecognizedPage(page: page, lines: ReceiptWrappedNames.joined(ReceiptTextLayout.addingCents(to: straight)), angle: angle)
         }
     }
 }

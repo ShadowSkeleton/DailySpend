@@ -850,7 +850,8 @@ final class ReceiptIntelligenceTests: XCTestCase {
             "20-noodles-add-ons": 5887, "21-burgers-two-of-a-dish": 4631, "22-boba-toppings": 2145,
             "23-barbecue-quantity-column": 15208, "24-diner-quantity-after-name": 7733, "25-chinese-add-ons": 6700,
             "26-chinese-takeout-fees": 8100, "27-chinese-tea-whole-yuan": 5700, "28-chinese-pharmacy-name-above": 5630,
-            "29-grocery-price-below": 2442, "30-chinese-member-discount": 19080
+            "29-grocery-price-below": 2442, "30-chinese-member-discount": 19080,
+            "31-wrapped-names-per-serving": 20143
         ]
         // Each dish once, with its quantity and its add-ons in the price.
         let expectedItems: [String: [Int64]] = [
@@ -858,7 +859,8 @@ final class ReceiptIntelligenceTests: XCTestCase {
             "22-boba-toppings": [2, 1300, 1, 670], "23-barbecue-quantity-column": [2, 7800, 1, 1700, 1, 1300, 4, 1000],
             "24-diner-quantity-after-name": [2, 3300, 1, 1375, 3, 975, 1, 475], "25-chinese-add-ons": [2, 3600, 1, 1900, 3, 1200],
             "26-chinese-takeout-fees": [2, 5600, 1, 1800, 2, 1000], "27-chinese-tea-whole-yuan": [2, 3600, 1, 2100],
-            "28-chinese-pharmacy-name-above": [1, 1580, 3, 2070, 2, 1980], "29-grocery-price-below": [1, 387, 3, 507, 1, 1099, 1, 449]
+            "28-chinese-pharmacy-name-above": [1, 1580, 3, 2070, 2, 1980], "29-grocery-price-below": [1, 387, 3, 507, 1, 1099, 1, 449],
+            "31-wrapped-names-per-serving": [1, 5800, 1, 1700, 4, 800, 3, 1800, 1, 5800, 1, 2600]
         ]
         var report: [String] = []
         // A simulator can offer the model without being able to run it, as

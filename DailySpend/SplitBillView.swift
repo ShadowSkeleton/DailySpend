@@ -63,6 +63,8 @@ struct SplitBillView: View {
     @State private var printed: PrintedReceipt?
     @State private var isPrintDone = false
     @State private var isOnScreen = true
+    /// Two pages show the receipt on the first one, where the header is.
+    @State private var isReadingReceipt = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var posture: DevicePosture {
@@ -132,6 +134,7 @@ struct SplitBillView: View {
                                 onFinish: goHome,
                                 onUpdateReceiptData: { data in currentReceiptData = data },
                                 onRequestShare: generateAndShareImage,
+                                onReading: { isReadingReceipt = $0 },
                                 onRecord: { record = $0 },
                                 isPreparingShare: isGeneratingImage,
                                 headerHeight: headerHeight
@@ -142,6 +145,7 @@ struct SplitBillView: View {
                                 resetTrigger: $triggerReset,
                                 onUpdateReceiptData: { data in currentReceiptData = data },
                                 onRequestShare: generateAndShareImage,
+                                onReading: { isReadingReceipt = $0 },
                                 onRecord: { record = $0 },
                                 isPreparingShare: isGeneratingImage,
                                 headerHeight: headerHeight
@@ -155,7 +159,12 @@ struct SplitBillView: View {
                     // the way of splitting.
                     FoldAwarePanes {
                         ZStack {
-                            pageHeader.frame(maxHeight: .infinity, alignment: .top)
+                            if !isReadingReceipt {
+                                pageHeader.frame(maxHeight: .infinity, alignment: .top)
+                                    // With the page under it: it goes before the
+                                    // receipt comes, and comes back after it.
+                                    .transition(.asymmetric(insertion: .opacity.animation(ReceiptReadingPage.handover), removal: .opacity.animation(.easeOut(duration: 0.14))))
+                            }
                             if posture == .openFlat, let printed {
                                 PrintedReceiptPage(receipt: printed, isStill: isPrintDone, themeColor: themeColor, onSkip: finishPrinting)
                                     .ignoresSafeArea()
@@ -187,7 +196,7 @@ struct SplitBillView: View {
                     ToolbarItem(placement: .principal) {
                         HStack(spacing: 14) {
                             Text(title).font(.headline)
-                            modePicker.frame(width: 230)
+                            modePicker.frame(width: 230).disabled(isReadingReceipt)
                         }
                     }
                 }
@@ -337,37 +346,61 @@ struct SplitBillView: View {
 
 @MainActor
 enum ReceiptImageExporter {
+    /// In pixels. An iPhone's graphics chip takes no picture with a side over
+    /// 16,384: here or in the app it is shared to, a taller one turns black.
+    static let longestSide: CGFloat = 16_000
+    /// What a picture may have in all, so that drawing it fits in memory.
+    static let mostPixels: CGFloat = 24_000_000
+    /// A long bill is drawn a little smaller, down to here. Before its small
+    /// print gets any smaller, people stand side by side.
+    static let readableScale: CGFloat = 2
+
     /// `paperOnly` leaves out what is around the paper, at the same size.
     static func image(data: ReceiptData, scale: CGFloat, accent: Color = Color(red: 0, green: 0.78, blue: 0.7),
                       dynamicTypeSize: DynamicTypeSize = .large, paperOnly: Bool = false) -> UIImage? {
-        let content = ReceiptView(data: data, accent: accent, paperOnly: paperOnly)
-            .environment(\.colorScheme, .light)
-            .environment(\.displayScale, scale)
-            .environment(\.dynamicTypeSize, dynamicTypeSize)
-        let renderer = ImageRenderer(content: content)
-        renderer.proposedSize = ProposedViewSize(width: 375, height: nil)
-        var result: UIImage?
-        // Draw into a bitmap context: very tall receipts can exceed the surface
-        // size supported by ImageRenderer.uiImage and produce an empty export.
-        renderer.render(rasterizationScale: scale) { size, draw in
-            guard size.width > 0, size.height > 0,
-                  size.width.isFinite, size.height.isFinite,
-                  scale.isFinite, scale > 0,
-                  size.width * size.height * scale * scale <= 24_000_000 else { return }
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = scale
-            format.opaque = !paperOnly
-            result = UIGraphicsImageRenderer(size: size, format: format).image { context in
-                if !paperOnly {
-                    UIColor.white.setFill()
-                    context.fill(CGRect(origin: .zero, size: size))
-                }
-                context.cgContext.translateBy(x: 0, y: size.height)
-                context.cgContext.scaleBy(x: 1, y: -1)
-                draw(context.cgContext)
-            }
+        guard scale.isFinite, scale > 0 else { return nil }
+        func renderer(columns: Int) -> ImageRenderer<some View> {
+            let renderer = ImageRenderer(content: ReceiptView(data: data, accent: accent, paperOnly: paperOnly, columns: columns)
+                .environment(\.colorScheme, .light)
+                .environment(\.displayScale, scale)
+                .environment(\.dynamicTypeSize, dynamicTypeSize))
+            renderer.proposedSize = ProposedViewSize(width: ReceiptView.width(columns: columns), height: nil)
+            return renderer
         }
+        var columns = 1
+        var receipt = renderer(columns: columns)
+        var size = size(of: receipt)
+        while size.height * min(scale, readableScale) > longestSide, columns < data.peopleCount {
+            columns += 1
+            receipt = renderer(columns: columns)
+            size = self.size(of: receipt)
+        }
+        guard size.width > 0, size.height > 0, size.width.isFinite, size.height.isFinite else { return nil }
+        let fitting = min(scale, longestSide / max(size.width, size.height), (mostPixels / (size.width * size.height)).squareRoot())
+        return draw(receipt, size: size, scale: fitting, isOpaque: !paperOnly)
+    }
+
+    private static func size(of receipt: ImageRenderer<some View>) -> CGSize {
+        var result = CGSize.zero
+        receipt.render { size, _ in result = size }
         return result
+    }
+
+    /// Into plain memory with the usual 8 bits a color, which every app can
+    /// open. `ImageRenderer.uiImage` draws on the graphics chip instead, and
+    /// UIKit's own renderer takes twice the memory on a wide-color screen.
+    private static func draw(_ receipt: ImageRenderer<some View>, size: CGSize, scale: CGFloat, isOpaque: Bool) -> UIImage? {
+        let width = (size.width * scale).rounded(), height = (size.height * scale).rounded()
+        guard width >= 1, height >= 1, let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: Int(width), height: Int(height), bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                      bitmapInfo: (isOpaque ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue) else { return nil }
+        if isOpaque {
+            context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        context.scaleBy(x: width / size.width, y: height / size.height)
+        receipt.render(rasterizationScale: scale) { _, draw in draw(context) }
+        return context.makeImage().map { UIImage(cgImage: $0, scale: scale, orientation: .up) }
     }
 }
 
@@ -381,7 +414,8 @@ extension ReceiptImageExporter {
         rows.draw(drawing, in: CGRect(x: 0, y: 0, width: 1, height: drawing.height))
         guard let filled = rows.data?.assumingMemoryBound(to: UInt8.self),
               let last = (0..<drawing.height).last(where: { filled[$0] > 0 }) else { return nil }
-        return (image, CGFloat(last + 1) / scale)
+        // A long receipt is drawn at a smaller scale than asked for.
+        return (image, CGFloat(last + 1) / image.scale)
     }
 }
 
@@ -399,8 +433,12 @@ struct ReceiptView: View {
     let data: ReceiptData
     var accent: Color = Color(red: 0, green: 0.78, blue: 0.7)
     var paperOnly = false
+    /// How many people stand side by side. Only a very long bill needs more
+    /// than one column.
+    var columns = 1
 
     static let topMargin: CGFloat = 26
+    static func width(columns: Int) -> CGFloat { 375 * CGFloat(columns) }
 
     private let ink = Color(white: 0.11)
     private let muted = Color(white: 0.45)
@@ -433,7 +471,7 @@ struct ReceiptView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, Self.topMargin)
-        .frame(width: 375)
+        .frame(width: Self.width(columns: columns))
         .background {
             if !paperOnly {
                 LinearGradient(colors: [accent.opacity(0.22), accent.opacity(0.07)],
@@ -504,7 +542,7 @@ struct ReceiptView: View {
 
     @ViewBuilder
     private var content: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        ReceiptColumns(count: columns) {
             ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
                 if let person = group.person {
                     personCard(name: person, rows: group.rows, colorIndex: index)
@@ -623,6 +661,41 @@ struct ReceiptView: View {
         .font(.caption.weight(.semibold))
         .foregroundStyle(accent.opacity(0.9))
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// Cards in columns of the same width, each card in the shortest column so
+/// far. With one column it is a plain stack.
+struct ReceiptColumns: Layout {
+    var count = 1
+    var spacing: CGFloat = 12
+
+    func frames(width: CGFloat, heights: (CGFloat) -> [CGFloat]) -> [CGRect] {
+        let count = max(count, 1)
+        let column = max(0, (width - spacing * CGFloat(count - 1)) / CGFloat(count))
+        var bottoms = [CGFloat](repeating: 0, count: count)
+        return heights(column).map { height in
+            let index = bottoms.indices.min { bottoms[$0] < bottoms[$1] } ?? 0
+            let frame = CGRect(x: CGFloat(index) * (column + spacing), y: bottoms[index], width: column, height: height)
+            bottoms[index] = frame.maxY + spacing
+            return frame
+        }
+    }
+
+    private func frames(width: CGFloat, subviews: Subviews) -> [CGRect] {
+        frames(width: width) { column in subviews.map { $0.sizeThatFits(ProposedViewSize(width: column, height: nil)).height } }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: ReceiptView.width(columns: count), height: 0)).width
+        return CGSize(width: width, height: frames(width: width, subviews: subviews).map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, frame) in zip(subviews, frames(width: bounds.width, subviews: subviews)) {
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                          proposal: ProposedViewSize(width: frame.width, height: frame.height))
+        }
     }
 }
 

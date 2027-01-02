@@ -108,7 +108,7 @@ final class SplitPagesTests: XCTestCase {
     /// receipt once when it appears.
     @MainActor
     func testFoldingKeepsTheViewThatHoldsTheBill() async throws {
-        final class Phone: ObservableObject { @Published var posture = DevicePosture.compact }
+        final class Phone: ObservableObject { @Published var posture = DevicePosture.compact; nonisolated deinit { } }
         struct Host: View {
             @ObservedObject var phone: Phone
             let isByItem: Bool

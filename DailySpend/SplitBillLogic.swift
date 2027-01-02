@@ -98,6 +98,9 @@ struct ReceiptData: Equatable {
     var date: Date? = nil
     /// The headline figure, such as what each person pays in a quick split.
     var highlight: ReceiptHighlight? = nil
+
+    /// Every person's rows begin with their name and no amount.
+    var peopleCount: Int { items.count { $0.value == .text("") } }
 }
 
 /// The large number at the top of a shared receipt.

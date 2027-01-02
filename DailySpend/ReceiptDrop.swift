@@ -189,6 +189,7 @@ private struct ReceiptDropLayer: UIViewRepresentable {
 }
 
 final class ReceiptDropView: UIView, UIDropInteractionDelegate {
+    nonisolated deinit { }
     var isEnabled = false
     var onOver: ((Bool) -> Void)?
     var onDrop: (([DroppedReceipt]) -> Void)?

@@ -40,24 +40,11 @@ jobs:
           CHANGE_BEFORE: ${{ github.event.before }}
         run: python3 scripts/ci/change_scope.py
 
-  simulator-tests:
-    name: Simulator tests (${{ matrix.configuration }})
-    needs: scope
-    # Standard hosted runners are free for public repos. If visibility changes,
-    # stop hosted tests instead of consuming a private repo's billable minutes.
-    # If the job above fails, the tests still run.
-    if: ${{ !cancelled() && github.event.repository.private == false && github.event.repository.visibility == 'public' }}
-    # GitHub's Macs are scarce. A change to text or website files only can't
-    # change the app, so it doesn't wait for one. Both checks keep their names,
-    # because main requires them. Without a clear "false", the Mac is used.
-    runs-on: ${{ needs.scope.outputs.app == 'false' && 'ubuntu-24.04' || 'macos-26' }}
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        configuration: [Debug, Release]
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  repository:
+    name: Repository checks
+    if: github.event.repository.private == false && github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - name: Check out source without retaining credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -76,22 +63,75 @@ jobs:
       - name: Verify CI helper safety boundaries
         run: python3 -m unittest discover -s scripts/ci/tests -v
 
-      - name: Say that the app was not tested
-        if: needs.scope.outputs.app == 'false'
-        run: >-
-          echo "Only text or website files changed. The app was not built or tested;
-          the checks above ran." | tee -a "$GITHUB_STEP_SUMMARY"
+  parts:
+    name: ${{ matrix.configuration }}, part ${{ matrix.part }} of 2
+    needs: [scope, repository]
+    # Standard hosted runners are free for public repos. If visibility changes,
+    # stop hosted tests instead of consuming a private repo's billable minutes.
+    # A change to text or website files only can't change the app, so it doesn't
+    # wait for one of GitHub's scarce Macs. Without a clear "false", or if the
+    # job that decides it fails, the tests run.
+    if: ${{ !cancelled() && needs.repository.result == 'success' && needs.scope.outputs.app != 'false' && github.event.repository.private == false && github.event.repository.visibility == 'public' }}
+    runs-on: macos-26
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      # Two Macs share the tests of each configuration. Together they run all of
+      # them: see FIRST_PART in run_tests.py.
+      matrix:
+        configuration: [Debug, Release]
+        part: [1, 2]
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - name: Check out source without retaining credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
 
       - name: Build and test in a disposable simulator
-        if: needs.scope.outputs.app != 'false'
         env:
           DAILYSPEND_TEST_CONFIGURATION: ${{ matrix.configuration }}
+          DAILYSPEND_TEST_PART: ${{ matrix.part }}
         run: >-
           python3 scripts/ci/run_tests.py
           --configuration "$DAILYSPEND_TEST_CONFIGURATION"
+          --part "$DAILYSPEND_TEST_PART"
           --xcode-version 26.6
           --ios-major 26
           --output-dir "$RUNNER_TEMP/dailyspend-tests"
 
       # No caches, screenshots, archives, databases, or result bundles are
       # uploaded. Only test counts and toolchain information enter the summary.
+
+  required:
+    # main requires these two names. GitHub counts a skipped check as passed, so
+    # this job always runs and fails unless everything before it did its part.
+    name: Simulator tests (${{ matrix.configuration }})
+    needs: [scope, repository, parts]
+    if: ${{ always() && github.event.repository.private == false && github.event.repository.visibility == 'public' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release]
+    steps:
+      - name: Check out source without retaining credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+
+      - name: See whether everything ran and passed
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          SCOPE_APP: ${{ needs.scope.outputs.app }}
+          REPOSITORY_RESULT: ${{ needs.repository.result }}
+          TESTS_RESULT: ${{ needs.parts.result }}
+        run: python3 scripts/ci/all_passed.py

@@ -1,17 +1,19 @@
 import SwiftUI
 import UIKit
 
-/// A scanned receipt on a page of an open iPhone Duo: its photo, and what the
-/// reader says about it. The photo is only ever in memory.
+/// A scanned receipt on a page of an open iPhone Duo: the receipt itself, cut
+/// out of its photo, and what the reader says about it. It is only ever in
+/// memory.
 struct ReceiptPhotoPage<Details: View>: View {
-    let photo: [ReceiptPage]
-    let isReading: Bool
+    let sheet: ReceiptSheet?
     var total: ReceiptPlace?
     var totalColor = Color.green
     let themeColor: Color
     @ViewBuilder let details: Details
     /// How much of the page the keyboard of the form beside it covers.
     @State private var covered: CGFloat = 0
+    @State private var appeared = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { page in
@@ -27,16 +29,17 @@ struct ReceiptPhotoPage<Details: View>: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.horizontal, 4)
-                    ReceiptPhotoView(photo: photo, total: total, totalColor: UIColor(totalColor))
-                        .overlay { if isReading { ReceiptReadingBeam(themeColor: themeColor) } }
-                        .background(Color(uiColor: .tertiarySystemFill))
+                    ReceiptPhotoView(sheet: sheet, total: total, totalColor: UIColor(totalColor))
+                        // As it was while the receipt was read.
+                        .background(themeColor.opacity(0.14))
                         .clipShape(RoundedRectangle(cornerRadius: 20))
-                        // The same while it is read and after, so it stays put.
                         // While an amount is typed, what is said about it stays
                         // in sight.
                         .frame(height: max(160, (page.size.height - covered) * 0.5))
+                        .modifier(Arrival(isThere: appeared, isStill: reduceMotion))
                     details
                         .padding(.horizontal, 4)
+                        .modifier(Arrival(isThere: appeared, isStill: reduceMotion))
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, InsightsPages.top)
@@ -51,60 +54,47 @@ struct ReceiptPhotoPage<Details: View>: View {
         }
         // The keyboard belongs to the other page.
         .ignoresSafeArea(edges: .bottom)
+        .onAppear { withAnimation(.smooth(duration: 0.4).delay(0.12)) { appeared = true } }
     }
-}
 
-/// The beam of the scanning picture, over the real receipt.
-private struct ReceiptReadingBeam: View {
-    let themeColor: Color
+    /// The title was there while the receipt was read and stays as it is. The
+    /// rest settles in once the reading has faded.
+    private struct Arrival: ViewModifier {
+        let isThere: Bool
+        let isStill: Bool
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var start = Date()
-
-    var body: some View {
-        GeometryReader { photo in
-            TimelineView(.animation(paused: reduceMotion)) { context in
-                let time = reduceMotion ? 0 : context.date.timeIntervalSince(start)
-                LinearGradient(colors: [themeColor.opacity(0), themeColor.opacity(0.32)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 72)
-                    .overlay(alignment: .bottom) {
-                        Rectangle()
-                            .fill(themeColor)
-                            .frame(height: 2)
-                            .shadow(color: themeColor, radius: 4)
-                    }
-                    .offset(y: (1 - cos(time * 2.4)) / 2 * photo.size.height - 72)
-            }
+        func body(content: Content) -> some View {
+            content
+                .opacity(isThere ? 1 : 0)
+                .scaleEffect(isThere || isStill ? 1 : 0.97)
         }
-        .opacity(reduceMotion ? 0 : 1)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 
-/// The photo as wide as its page, with the total in sight. It moves and zooms
+/// The receipt as wide as its page, with the total in sight. It moves and zooms
 /// like any photo.
 private struct ReceiptPhotoView: UIViewRepresentable {
-    let photo: [ReceiptPage]
+    let sheet: ReceiptSheet?
     let total: ReceiptPlace?
     let totalColor: UIColor
 
     func makeUIView(context: Context) -> ReceiptPhotoScrollView { ReceiptPhotoScrollView() }
 
     func updateUIView(_ view: ReceiptPhotoScrollView, context: Context) {
-        view.show(photo)
+        view.show(sheet)
         view.point(to: total, color: totalColor)
     }
 }
 
 final class ReceiptPhotoScrollView: UIScrollView, UIScrollViewDelegate {
-    /// Every page is this wide inside; zooming does the rest.
-    private static let pageWidth: CGFloat = 1_000
+    nonisolated deinit { }
 
-    private let paper = UIView()
+    /// The paper is this wide inside; zooming does the rest.
+    private static let paperWidth: CGFloat = 1_000
+
+    private let paper = UIImageView()
     private let outline = CAShapeLayer()
-    private var photo: [ReceiptPage] = []
-    private var pages: [CGRect] = []
+    private var sheet: ReceiptSheet?
     private var total: ReceiptPlace?
     /// The size the photo was last fitted to. Nil fits it again.
     private var fitted: CGSize?
@@ -116,6 +106,7 @@ final class ReceiptPhotoScrollView: UIScrollView, UIScrollViewDelegate {
         showsHorizontalScrollIndicator = false
         contentInsetAdjustmentBehavior = .never
         addSubview(paper)
+        paper.accessibilityIgnoresInvertColors = true
         paper.layer.addSublayer(outline)
         let doubleTap = UITapGestureRecognizer(target: self, action: #selector(zoomInOrOut))
         doubleTap.numberOfTapsRequired = 2
@@ -129,23 +120,10 @@ final class ReceiptPhotoScrollView: UIScrollView, UIScrollViewDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func show(_ photo: [ReceiptPage]) {
-        guard !self.photo.elementsEqual(photo, by: { $0.image === $1.image }) else { return }
-        self.photo = photo
-        paper.subviews.forEach { $0.removeFromSuperview() }
-        pages = []
-        var bottom: CGFloat = 0
-        for page in photo {
-            let size = page.uprightSize
-            let frame = CGRect(x: 0, y: bottom, width: Self.pageWidth, height: Self.pageWidth * size.height / max(size.width, 1))
-            let view = UIImageView(image: UIImage(cgImage: page.image, scale: 1, orientation: UIImage.Orientation(page.orientation)))
-            view.frame = frame
-            view.accessibilityIgnoresInvertColors = true
-            paper.addSubview(view)
-            pages.append(frame)
-            bottom = frame.maxY
-        }
-        paper.layer.addSublayer(outline)
+    func show(_ sheet: ReceiptSheet?) {
+        guard sheet != self.sheet else { return }
+        self.sheet = sheet
+        paper.image = sheet?.picture
         fitted = nil
         setNeedsLayout()
     }
@@ -157,26 +135,29 @@ final class ReceiptPhotoScrollView: UIScrollView, UIScrollViewDelegate {
         self.total = total
         drawOutline()
         // Already in sight and not moved by hand, it goes there by itself.
-        guard fitted == bounds.size, zoomScale == wide, totalFrame != nil else { return }
+        guard fitted == bounds.size, zoomScale == wide, totalPlace != nil else { return }
         setContentOffset(startingPoint, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
-    /// The zoom that makes the photo as wide as the page.
-    private var wide: CGFloat { bounds.width / Self.pageWidth }
+    /// What is free around a receipt without its table. A whole photo needs none.
+    private var margin: CGFloat { sheet?.isCut == true ? bounds.width * 0.04 : 0 }
 
-    /// With the total in the middle, as far as the photo reaches.
+    /// The zoom that makes the receipt as wide as the page.
+    private var wide: CGFloat { (bounds.width - 2 * margin) / Self.paperWidth }
+
+    /// With the total in the middle, as far as the receipt reaches.
     private var startingPoint: CGPoint {
-        let middle = (totalFrame?.midY ?? 0) * wide - bounds.height / 2
-        return CGPoint(x: -contentInset.left, y: min(max(-contentInset.top, middle), max(-contentInset.top, contentSize.height - bounds.height)))
+        let middle = (totalPlace?.frame.midY ?? 0) * wide - bounds.height / 2
+        return CGPoint(x: -contentInset.left, y: min(max(-contentInset.top, middle), max(-contentInset.top, contentSize.height + contentInset.bottom - bounds.height)))
     }
 
     /// The total in the coordinates of the paper.
-    private var totalFrame: CGRect? {
-        guard let total, pages.indices.contains(total.page) else { return nil }
-        let page = pages[total.page]
-        let scale = page.width / max(photo[total.page].uprightSize.width, 1)
-        let frame = total.frame.applying(CGAffineTransform(scaleX: scale, y: scale)).offsetBy(dx: page.minX, dy: page.minY)
-        return frame.insetBy(dx: -frame.height * 0.35, dy: -frame.height * 0.18)
+    private var totalPlace: ReceiptPlace? {
+        guard let total, var place = sheet?.place(total) else { return nil }
+        let frame = place.frame.applying(CGAffineTransform(scaleX: Self.paperWidth, y: Self.paperWidth))
+        place.frame = frame.insetBy(dx: -frame.height * 0.35, dy: -frame.height * 0.18)
+            .intersection(CGRect(x: Self.paperWidth * 0.012, y: -.infinity, width: Self.paperWidth * 0.976, height: .infinity))
+        return place
     }
 
     override func layoutSubviews() {
@@ -185,19 +166,19 @@ final class ReceiptPhotoScrollView: UIScrollView, UIScrollViewDelegate {
         center()
     }
 
-    /// Smaller than the page, the photo stays in the middle.
+    /// Smaller than the page, the receipt stays in the middle.
     private func center() {
-        let inset = UIEdgeInsets(top: max(0, (bounds.height - contentSize.height) / 2), left: max(0, (bounds.width - contentSize.width) / 2), bottom: 0, right: 0)
+        let inset = UIEdgeInsets(top: max(margin, (bounds.height - contentSize.height) / 2), left: max(0, (bounds.width - contentSize.width) / 2), bottom: margin, right: 0)
         if contentInset != inset { contentInset = inset }
     }
 
     private func fit() {
-        guard fitted != bounds.size, bounds.width > 0, bounds.height > 0, let last = pages.last else { return }
+        guard fitted != bounds.size, bounds.width > 0, bounds.height > 0, let sheet else { return }
         fitted = bounds.size
         zoomScale = 1
-        paper.frame = CGRect(x: 0, y: 0, width: Self.pageWidth, height: last.maxY)
+        paper.frame = CGRect(x: 0, y: 0, width: Self.paperWidth, height: sheet.height * Self.paperWidth)
         contentSize = paper.bounds.size
-        minimumZoomScale = min(wide, bounds.height / last.maxY)
+        minimumZoomScale = min(wide, (bounds.height - 2 * margin) / paper.bounds.height)
         maximumZoomScale = wide * 5
         zoomScale = wide
         center()
@@ -208,8 +189,9 @@ final class ReceiptPhotoScrollView: UIScrollView, UIScrollViewDelegate {
     private func drawOutline() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        outline.path = totalFrame.map { frame in
-            var turn = CGAffineTransform(translationX: frame.midX, y: frame.midY).rotated(by: total?.angle ?? 0)
+        outline.path = totalPlace.map { place in
+            let frame = place.frame
+            var turn = CGAffineTransform(translationX: frame.midX, y: frame.midY).rotated(by: place.angle)
             let centered = CGRect(x: -frame.width / 2, y: -frame.height / 2, width: frame.width, height: frame.height)
             return CGPath(roundedRect: centered, cornerWidth: frame.height / 4, cornerHeight: frame.height / 4, transform: &turn)
         }

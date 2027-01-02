@@ -3,6 +3,47 @@
 Versions as submitted to the App Store. Build numbers are the ones uploaded to
 App Store Connect; check there for what is actually live.
 
+## 2.1 (21)
+
+What testers found in build 20, fixed before the App Store. Everything from
+2.1 (20) below is part of it.
+
+### Fixed
+
+- **A long receipt was shared as a black picture.** With five people and a dozen
+  dishes, the picture from By Item was taller than an iPhone can draw. It is now
+  drawn a little smaller, and complete.
+- With even more people or dishes, sharing always ended with "Please try again".
+  Very long bills now show people side by side.
+- **Receipts that break a dish's name over several lines** and print "1/Serving"
+  before the price are read right. Each line used to count as a dish and take the
+  next one's price. They are also read faster. Needs Apple Intelligence.
+
+- A rare way for the app to stop on iOS 18 to 26.3, from a fault in Swift itself,
+  can no longer happen. Nobody reported it; older systems showed it in tests.
+
+### New
+
+- **Save Image** when you share a split receipt. iOS asks once whether DailySpend
+  may add to Photos. It can't see your photos.
+- While a receipt is read, the picture shows each step: a magnifying glass finds
+  the items, the total is outlined, and every line is ticked off.
+- **On an open iPhone Duo, this happens on your own receipt,** without the table
+  it lies on: cut out along its own edges, straight, and in even light. The glass
+  goes along its dishes, its total is outlined, and at the end all of it is in
+  sight with every line ticked. Two receipts in one photo stay as they are.
+- The receipt is always on the left page, wherever a scan starts. In Split Bill it
+  used to be on the right.
+- It then goes on to the form or the bill without a jump; before, the month could
+  flash up in between.
+
+### Privacy Policy
+
+Says when DailySpend asks to add a picture to Photos. Nothing else changed.
+
+Nothing about how expenses and budgets are stored has changed, and backups keep
+their format.
+
 ## 2.1 (20)
 
 **Made for iPhone Duo.** Everything from 2.0.1 and 2.0.2 below is new here too

@@ -131,6 +131,7 @@ struct ReceiptScannerView: UIViewControllerRepresentable {
     }
 
     final class Coordinator: NSObject, VNDocumentCameraViewControllerDelegate {
+        nonisolated deinit { }
         let parent: ReceiptScannerView
 
         init(_ parent: ReceiptScannerView) {

@@ -536,7 +536,8 @@ final class DuoUITests: XCTestCase {
         let stop = app.buttons["receipt-reading-cancel"].firstMatch
         app.buttons["scan-receipt"].firstMatch.tap()
         XCTAssertTrue(stop.waitForExistence(timeout: patience))
-        XCTAssertGreaterThan(stop.frame.minX, middle, "Where the result will be")
+        XCTAssertLessThan(stop.frame.maxX, middle, "On the same side as from Home")
+        XCTAssertFalse(app.segmentedControls["split-mode-picker"].firstMatch.exists, "The header waits under it")
         XCTAssertFalse(app.buttons["Add person"].firstMatch.isEnabled, "The bill waits")
         assertNothingOnTheFold("Reading in Quick Split")
         picture("91 Reading in Quick Split")
@@ -545,7 +546,7 @@ final class DuoUITests: XCTestCase {
         app.buttons["By Item"].firstMatch.tap()
         app.buttons["scan-receipt"].firstMatch.tap()
         XCTAssertTrue(stop.waitForExistence(timeout: patience))
-        XCTAssertGreaterThan(stop.frame.minX, middle)
+        XCTAssertLessThan(stop.frame.maxX, middle)
         picture("92 Reading in By Item")
         XCTAssertTrue(app.buttons.matching(identifier: "split-row-item").firstMatch.waitForExistence(timeout: patience))
         XCTAssertFalse(app.images["receipt-photo"].firstMatch.exists)
