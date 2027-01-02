@@ -1,6 +1,6 @@
 seeded in 17: 28 records, 4 limits, ok
 1. 21: running True, 29 records, new 1, missing 0, changed 1, limits same True, settings same True, tables same True, ok
-     new: X'F660B23387E24CB9A15FAA5890661993'|2000.0|200000|Housing|'Rent, due on January 1 房租'|820473000|Monthly||1
+     new: X'BB1A6B17A51449D7BA7D4352012D6EE0'|2000.0|200000|Housing|'Rent, due on January 1 房租'|820473000|Monthly||1
      was: X'00000000000000000000000000000B21'|2000.0|200000|Housing|'Rent, due on January 1 房租'|815199000|Monthly|817794600|0
      now: X'00000000000000000000000000000B21'|2000.0|200000|Housing|'Rent, due on January 1 房租'|815199000|Monthly|820473000|0
 2. 21: running True, 29 records, new 0, missing 0, changed 0, limits same True, settings same True, tables same True, ok

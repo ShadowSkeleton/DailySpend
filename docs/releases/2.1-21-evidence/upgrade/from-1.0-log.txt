@@ -1,0 +1,8 @@
+seeded in 14: 28 records, 4 limits, ok
+1. 21: running True, 29 records, new 1, missing 0, changed 1, limits same True, settings same True, tables same True, ok
+     new: X'280E44661381458FBB99DEF6DB44AC96'|2000.0|200000|Housing|'Rent, due on January 1 房租'|820473000|Monthly||1
+     was: X'00000000000000000000000000000B21'|2000.0|200000|Housing|'Rent, due on January 1 房租'|815199000|Monthly|817794600|0
+     now: X'00000000000000000000000000000B21'|2000.0|200000|Housing|'Rent, due on January 1 房租'|815199000|Monthly|820473000|0
+2. 21: running True, 29 records, new 0, missing 0, changed 0, limits same True, settings same True, tables same True, ok
+3. 14: running True, 29 records, new 0, missing 0, changed 0, limits same True, settings same True, tables same True, ok
+4. 21: running True, 29 records, new 0, missing 0, changed 0, limits same True, settings same True, tables same True, ok

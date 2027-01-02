@@ -1,0 +1,18 @@
+Testing on iOS 18.5 22F77 iPhone Xs Max
+[from20-ios18.5] seeded in 17: 28 records, 4 limits, ok
+[from20-ios18.5] 1. 21: running True, 29 records, new 1, missing 0, changed 1, limits same True, settings same True, tables same True, ok
+[from20-ios18.5]      new: X'42B1391AB580402E9F0BB40F0A99F111'|2000.0|200000|Housing|'Rent, due on January 1 房租'|820455000|Monthly||1
+[from20-ios18.5]      was: X'00000000000000000000000000000B21'|2000.0|200000|Housing|'Rent, due on January 1 房租'|815184600|Monthly|817776600|0
+[from20-ios18.5]      now: X'00000000000000000000000000000B21'|2000.0|200000|Housing|'Rent, due on January 1 房租'|815184600|Monthly|820455000|0
+[from20-ios18.5] 2. 21: running True, 29 records, new 0, missing 0, changed 0, limits same True, settings same True, tables same True, ok
+[from20-ios18.5] 3. 17: running True, 29 records, new 0, missing 0, changed 0, limits same True, settings same True, tables same True, ok
+[from20-ios18.5] 4. 21: running True, 29 records, new 0, missing 0, changed 0, limits same True, settings same True, tables same True, ok
+RESULT from20-ios18.5 ok
+Testing on iOS 18.5 22F77 iPhone Xs Max
+[from10-ios18.5] seeded in 14: 28 records, 4 limits, ok
+[from10-ios18.5] 1. 21: running True, 29 records, new 1, missing 0, changed 1, limits same True, settings same True, tables same True, ok
+[from10-ios18.5]      new: X'60F53A647D754D9D9A6A7007802B21BC'|2000.0|200000|Housing|'Rent, due on January 1 房租'|820455000|Monthly||1
+[from10-ios18.5]      was: X'00000000000000000000000000000B21'|2000.0|200000|Housing|'Rent, due on January 1 房租'|815184600|Monthly|817776600|0
+[from10-ios18.5]      now: X'00000000000000000000000000000B21'|2000.0|200000|Housing|'Rent, due on January 1 房租'|815184600|Monthly|820455000|0
+[from10-ios18.5] 2. 21: running True, 29 records, new 0, missing 0, changed 0, limits same True, settings same True, tables same True, ok
+RESULT from10-ios18.5 ok
